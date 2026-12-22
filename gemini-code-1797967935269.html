@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#111318" />
+  <title>ШинСклад</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-2: #1f242e;
+      --text: #f3f5f8;
+      --muted: #9aa3b2;
+      --accent: #3b82f6;
+      --accent-2: #22c55e;
+      --danger: #ef4444;
+      --border: #2b313e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    h1, h2, h3 { margin: 0 0 10px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    input, select, button, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 14px;
+    }
+    button { cursor: pointer; font-weight: 600; border: none; background: var(--accent); }
+    button.secondary { background: var(--panel-2); border: 1px solid var(--border); }
+    button.danger { background: var(--danger); }
+    button.success { background: var(--accent-2); color: #08130b; }
+    button.small { width: auto; padding: 7px 12px; font-size: 13px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab { width: auto; background: var(--panel-2); border: 1px solid var(--border); }
+    .tab.active { background: var(--accent); border-color: var(--accent); }
+    .muted { color: var(--muted); font-size: 13px; }
+    .item-img {
+      width: 100%;
+      height: 160px;
+      object-fit: cover;
+      border-radius: 10px;
+      background: var(--panel-2);
+      margin-bottom: 10px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+      margin-right: 6px;
+      margin-bottom: 6px;
+    }
+    .hidden { display: none !important; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .error { color: #fca5a5; font-size: 13px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Экран входа -->
+    <div id="authScreen" class="card" style="max-width: 420px; margin: 48px auto;">
+      <h2>ШинСклад — вход</h2>
+      <p class="muted">Доступ только для авторизованных сотрудников.</p>
+      <form id="loginForm" class="grid" style="grid-template-columns: 1fr;">
+        <input id="loginEmail" type="email" placeholder="E-mail" required autocomplete="username" />
+        <input id="loginPassword" type="password" placeholder="Пароль" required autocomplete="current-password" />
+        <button type="submit">Войти</button>
+      </form>
+      <div id="authError" class="error"></div>
+    </div>
+
+    <!-- Основное приложение -->
+    <div id="appScreen" class="hidden">
+      <div class="card topbar">
+        <div>
+          <h1 style="margin:0;">ШинСклад</h1>
+          <div id="userInfo" class="muted"></div>
+        </div>
+        <div class="row" style="width:auto;">
+          <div id="ratesBox" class="badge">Курсы НБ РБ: загрузка...</div>
+          <button id="refreshRatesBtn" class="secondary small" type="button">Обновить курсы</button>
+          <button id="logoutBtn" class="secondary small" type="button">Выйти</button>
+        </div>
+      </div>
+
+      <div class="tabs" id="categoryTabs"></div>
+
+      <!-- Динамические фильтры -->
+      <div class="card">
+        <h3>Фильтры по текущему складу</h3>
+        <div class="grid" id="filtersGrid"></div>
+      </div>
+
+      <!-- Ручное добавление позиции -->
+      <div class="card">
+        <h3>Добавить позицию</h3>
+        <form id="addItemForm" class="grid">
+          <input name="category" placeholder="Категория (напр. Шины, Диски)" required />
+          <input name="title" placeholder="Название / модель" required />
+          <input name="size" placeholder="Размер / параметры (напр. 205/55 R16)" />
+          <input name="season" placeholder="Сезон / тип (напр. Зима, Литьё)" />
+          <input name="qty" type="number" min="0" step="1" placeholder="Количество (шт.)" required />
+          <input name="priceByn" type="number" min="0" step="0.01" placeholder="Цена, BYN" required />
+          <input id="photoInput" type="file" accept="image/*" />
+          <textarea name="notes" placeholder="Примечание (состояние, остаток протектора, вылет)" style="grid-column: 1 / -1; min-height: 64px;"></textarea>
+          <button type="submit" class="success" style="grid-column: 1 / -1;">Сохранить в облако</button>
+        </form>
+        <div id="formStatus" class="muted" style="margin-top:8px;"></div>
+      </div>
+
+      <!-- Список товаров -->
+      <div id="itemsGrid" class="grid"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+    import {
+      getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut
+    } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+    import {
+      getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDlHouKLZNTzoi-d7e2lg18Qk44e_S43uo",
+      authDomain: "wheels-edc5d.firebaseapp.com",
+      projectId: "wheels-edc5d",
+      storageBucket: "wheels-edc5d.firebasestorage.app",
+      messagingSenderId: "260521269201",
+      appId: "1:260521269201:web:f78dcf4048b870a9c832f0",
+      measurementId: "G-ZMM0HGSCP5"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const authScreen = document.getElementById("authScreen");
+    const appScreen = document.getElementById("appScreen");
+    const authError = document.getElementById("authError");
+    const userInfo = document.getElementById("userInfo");
+    const ratesBox = document.getElementById("ratesBox");
+    const itemsGrid = document.getElementById("itemsGrid");
+    const filtersGrid = document.getElementById("filtersGrid");
+    const categoryTabs = document.getElementById("categoryTabs");
+    const formStatus = document.getElementById("formStatus");
+
+    let allItems = [];
+    let activeCategory = "Все";
+    let activeFilters = {};
+    let rates = { USD: null, EUR: null };
+    let unsubscribeItems = null;
+
+    async function loadNbrbRates() {
+      try {
+        const [usdRes, eurRes] = await Promise.all([
+          fetch("https://api.nbrb.by/exrates/rates/USD?parammode=2"),
+          fetch("https://api.nbrb.by/exrates/rates/EUR?parammode=2")
+        ]);
+        const usd = await usdRes.json();
+        const eur = await eurRes.json();
+        rates.USD = usd.Cur_OfficialRate / usd.Cur_Scale;
+        rates.EUR = eur.Cur_OfficialRate / eur.Cur_Scale;
+        ratesBox.textContent = `USD: ${rates.USD.toFixed(4)} | EUR: ${rates.EUR.toFixed(4)}`;
+      } catch {
+        ratesBox.textContent = "Курсы НБ РБ: недоступны";
+      }
+      renderItems();
+    }
+
+    function compressImage(file, maxWidth = 900, quality = 0.72) {
+      return new Promise((resolve, reject) => {
+        if (!file) return resolve("");
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxWidth / img.width);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+          };
+          img.onerror = reject;
+          img.src = reader.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function renderTabs() {
+      const cats = ["Все", ...new Set(allItems.map(i => (i.category || "").trim()).filter(Boolean))];
+      if (!cats.includes(activeCategory)) activeCategory = "Все";
+      categoryTabs.innerHTML = "";
+      cats.forEach(cat => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `tab ${cat === activeCategory ? "active" : ""}`;
+        btn.textContent = cat;
+        btn.onclick = () => {
+          activeCategory = cat;
+          activeFilters = {};
+          renderTabs();
+          renderFilters();
+          renderItems();
+        };
+        categoryTabs.appendChild(btn);
+      });
+    }
+
+    function renderFilters() {
+      const pool = activeCategory === "Все"
+        ? allItems
+        : allItems.filter(i => (i.category || "").trim() === activeCategory);
+
+      const fields = [
+        ["size", "Размер / параметры"],
+        ["season", "Сезон / тип"]
+      ];
+      filtersGrid.innerHTML = "";
+      fields.forEach(([key, label]) => {
+        const values = [...new Set(pool.map(i => (i[key] || "").trim()).filter(Boolean))];
+        const sel = document.createElement("select");
+        sel.innerHTML = `<option value="">${label}: все</option>` +
+          values.map(v => `<option value="${v.replace(/"/g, "&quot;")}">${v}</option>`).join("");
+        sel.value = activeFilters[key] || "";
+        sel.onchange = () => {
+          activeFilters[key] = sel.value;
+          renderItems();
+        };
+        filtersGrid.appendChild(sel);
+      });
+    }
+
+    function renderItems() {
+      const filtered = allItems.filter(item => {
+        if (activeCategory !== "Все" && (item.category || "").trim() !== activeCategory) return false;
+        for (const [key, val] of Object.entries(activeFilters)) {
+          if (val && (item[key] || "").trim() !== val) return false;
+        }
+        return true;
+      });
+
+      itemsGrid.innerHTML = "";
+      if (!filtered.length) {
+        itemsGrid.innerHTML = `<div class="card muted" style="grid-column: 1 / -1;">Позиций пока нет.</div>`;
+        return;
+      }
+
+      filtered.forEach(item => {
+        const byn = Number(item.priceByn || 0);
+        const usdText = rates.USD ? ` · $${(byn / rates.USD).toFixed(0)}` : "";
+        const eurText = rates.EUR ? ` · €${(byn / rates.EUR).toFixed(0)}` : "";
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          ${item.photo ? `<img class="item-img" src="${item.photo}" alt="" />` : ""}
+          <div class="badge">${item.category || "Без категории"}</div>
+          <div class="badge">Остаток: ${item.qty ?? 0} шт.</div>
+          <h3>${item.title || "Без названия"}</h3>
+          <div class="muted">${[item.size, item.season].filter(Boolean).join(" • ") || "Параметры не указаны"}</div>
+          <div style="margin:8px 0; font-weight:700;">${byn.toFixed(2)} BYN${usdText}${eurText}</div>
+          ${item.notes ? `<div class="muted" style="margin-bottom:10px;">${item.notes}</div>` : ""}
+          <button type="button" class="danger small">Удалить</button>
+        `;
+        card.querySelector("button").onclick = async () => {
+          await deleteDoc(doc(db, "inventory", item.id));
+        };
+        itemsGrid.appendChild(card);
+      });
+    }
+
+    document.getElementById("loginForm").onsubmit = async (e) => {
+      e.preventDefault();
+      authError.textContent = "";
+      try {
+        await signInWithEmailAndPassword(
+          auth,
+          document.getElementById("loginEmail").value.trim(),
+          document.getElementById("loginPassword").value
+        );
+      } catch (err) {
+        authError.textContent = "Ошибка входа: проверьте e-mail и пароль.";
+      }
+    };
+
+    document.getElementById("logoutBtn").onclick = () => signOut(auth);
+    document.getElementById("refreshRatesBtn").onclick = loadNbrbRates;
+
+    document.getElementById("addItemForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const file = document.getElementById("photoInput").files[0];
+      formStatus.textContent = "Сохранение...";
+      try {
+        const photo = await compressImage(file);
+        await addDoc(collection(db, "inventory"), {
+          category: form.category.value.trim(),
+          title: form.title.value.trim(),
+          size: form.size.value.trim(),
+          season: form.season.value.trim(),
+          qty: Number(form.qty.value || 0),
+          priceByn: Number(form.priceByn.value || 0),
+          notes: form.notes.value.trim(),
+          photo,
+          createdAt: serverTimestamp()
+        });
+        form.reset();
+        formStatus.textContent = "Сохранено в Firestore.";
+      } catch (err) {
+        formStatus.textContent = "Ошибка сохранения (возможно, фото слишком большое для документа).";
+      }
+    };
+
+    onAuthStateChanged(auth, (user) => {
+      if (unsubscribeItems) {
+        unsubscribeItems();
+        unsubscribeItems = null;
+      }
+      if (!user) {
+        authScreen.classList.remove("hidden");
+        appScreen.classList.add("hidden");
+        allItems = [];
+        return;
+      }
+      authScreen.classList.add("hidden");
+      appScreen.classList.remove("hidden");
+      userInfo.textContent = `Вход выполнен: ${user.email}`;
+      loadNbrbRates();
+
+      const q = query(collection(db, "inventory"), orderBy("createdAt", "desc"));
+      unsubscribeItems = onSnapshot(q, (snap) => {
+        allItems = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderTabs();
+        renderFilters();
+        renderItems();
+      });
+    });
+  </script>
+</body>
+</html>
