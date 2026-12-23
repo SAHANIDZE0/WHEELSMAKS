@@ -561,7 +561,7 @@
         </div>
 
         <div style="margin-top:10px;">
-          <label class="field-label" for="photoInput">Фото (можно выбрать несколько)</label>
+          <label class="field-label" for="photoInput">Фото (до 10 на позицию, хранятся в облаке)</label>
           <input id="photoInput" class="file-input-hidden" type="file" accept="image/*" multiple />
           <label id="photoDropzone" class="upload-dropzone" for="photoInput">
             <span class="upload-left">
@@ -610,6 +610,7 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
     import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+    import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-storage.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyDlHouKLZNTzoi-d7e2lg18Qk44e_S43uo",
@@ -621,9 +622,12 @@
       measurementId: "G-ZMM0HGSCP5"
     };
 
+    const MAX_PHOTOS_PER_ITEM = 10;
+
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
+    const storage = getStorage(app);
 
     const TIRE_FIELDS = [
       ["brand", "Фирма"], ["width", "Ширина, мм"], ["profile", "Высота профиля, %"],
@@ -712,6 +716,7 @@
     let filters = {};
     let paramsVisible = true;
     let rates = { USD: 3.03, EUR: 3.47, date: "" };
+    // Элемент: { url: string, path: string, blob?: Blob, isLocal?: boolean }
     let draftPhotos = [];
     let draftMainIndex = 0;
     let cardPhotoIndexes = {};
@@ -736,15 +741,24 @@
     const viewerSetMainBtn = document.getElementById("viewerSetMainBtn");
     const viewerDots = document.getElementById("viewerDots");
 
-    function getItemPhotos(item) {
-      if (Array.isArray(item.photos) && item.photos.length) return item.photos.filter(Boolean);
-      return item.photo ? [item.photo] : [];
+    function getItemPhotoEntries(item) {
+      const urls = Array.isArray(item.photoUrls) && item.photoUrls.length
+        ? item.photoUrls.filter(Boolean)
+        : (Array.isArray(item.photos) && item.photos.length
+          ? item.photos.filter(Boolean)
+          : (item.photo ? [item.photo] : []));
+      const paths = Array.isArray(item.photoPaths) ? item.photoPaths : [];
+      return urls.map((url, idx) => ({
+        url,
+        path: paths[idx] || "",
+        isLocal: false
+      }));
     }
 
-    function getItemMainIndex(item, photos) {
-      if (!photos.length) return 0;
+    function getItemMainIndex(item, entries) {
+      if (!entries.length) return 0;
       const idx = Number(item.mainPhotoIndex);
-      if (Number.isInteger(idx) && idx >= 0 && idx < photos.length) return idx;
+      if (Number.isInteger(idx) && idx >= 0 && idx < entries.length) return idx;
       return 0;
     }
 
@@ -852,19 +866,19 @@
       list.innerHTML = filtered.map(item => {
         const byn = toByn(item.price, item.currency || "BYN");
         const specs = [item.brand, item.width && item.profile && item.diameter ? `${item.width}/${item.profile} R${item.diameter}` : "", item.rimBrand, item.pcd, item.season, item.condition].filter(Boolean).join(" · ");
-        const photos = getItemPhotos(item);
-        const mainIdx = getItemMainIndex(item, photos);
+        const entries = getItemPhotoEntries(item);
+        const mainIdx = getItemMainIndex(item, entries);
         const rawIdx = cardPhotoIndexes[item.id] ?? mainIdx;
-        const curIdx = photos.length ? ((rawIdx % photos.length) + photos.length) % photos.length : 0;
-        const curPhoto = photos[curIdx] || "";
+        const curIdx = entries.length ? ((rawIdx % entries.length) + entries.length) % entries.length : 0;
+        const curPhoto = entries[curIdx]?.url || "";
         return `
           <div class="item-card">
             <div class="thumb-box">
               ${curPhoto ? `<img class="thumb" data-open-viewer="${item.id}" data-idx="${curIdx}" src="${curPhoto}" alt="" />` : `<div class="thumb">Фото</div>`}
-              ${photos.length > 1 ? `
+              ${entries.length > 1 ? `
                 <button class="thumb-nav prev" data-card-prev="${item.id}" type="button" aria-label="Предыдущее фото">‹</button>
                 <button class="thumb-nav next" data-card-next="${item.id}" type="button" aria-label="Следующее фото">›</button>
-                <span class="thumb-counter">${curIdx + 1}/${photos.length}</span>
+                <span class="thumb-counter">${curIdx + 1}/${entries.length}</span>
               ` : ""}
             </div>
             <div>
@@ -873,7 +887,7 @@
               <div class="badges">
                 <span class="badge">× ${item.qty || 1}</span>
                 <span class="badge">${Number(item.price || 0)} ${item.currency || "BYN"} (≈ ${Math.round(byn)} BYN)</span>
-                ${photos.length ? `<span class="badge">Фото: ${photos.length}</span>` : ""}
+                ${entries.length ? `<span class="badge">Фото: ${entries.length}</span>` : ""}
               </div>
               ${item.note ? `<div class="muted" style="font-size:12px;">${item.note}</div>` : ""}
               <div class="card-actions">
@@ -887,10 +901,10 @@
       list.querySelectorAll("[data-card-prev]").forEach(btn => {
         btn.onclick = () => {
           const item = allItems.find(i => i.id === btn.dataset.cardPrev);
-          const photos = item ? getItemPhotos(item) : [];
-          if (!photos.length) return;
-          const prev = cardPhotoIndexes[item.id] ?? getItemMainIndex(item, photos);
-          cardPhotoIndexes[item.id] = (prev - 1 + photos.length) % photos.length;
+          const entries = item ? getItemPhotoEntries(item) : [];
+          if (!entries.length) return;
+          const prev = cardPhotoIndexes[item.id] ?? getItemMainIndex(item, entries);
+          cardPhotoIndexes[item.id] = (prev - 1 + entries.length) % entries.length;
           renderList();
         };
       });
@@ -898,10 +912,10 @@
       list.querySelectorAll("[data-card-next]").forEach(btn => {
         btn.onclick = () => {
           const item = allItems.find(i => i.id === btn.dataset.cardNext);
-          const photos = item ? getItemPhotos(item) : [];
-          if (!photos.length) return;
-          const prev = cardPhotoIndexes[item.id] ?? getItemMainIndex(item, photos);
-          cardPhotoIndexes[item.id] = (prev + 1) % photos.length;
+          const entries = item ? getItemPhotoEntries(item) : [];
+          if (!entries.length) return;
+          const prev = cardPhotoIndexes[item.id] ?? getItemMainIndex(item, entries);
+          cardPhotoIndexes[item.id] = (prev + 1) % entries.length;
           renderList();
         };
       });
@@ -921,18 +935,26 @@
       });
 
       list.querySelectorAll("[data-del]").forEach(btn => {
-        btn.onclick = () => deleteDoc(doc(db, "inventory", btn.dataset.del));
+        btn.onclick = async () => {
+          const id = btn.dataset.del;
+          const item = allItems.find(i => i.id === id);
+          if (item) {
+            const paths = getItemPhotoEntries(item).map(e => e.path).filter(Boolean);
+            await Promise.allSettled(paths.map(p => deleteObject(ref(storage, p))));
+          }
+          await deleteDoc(doc(db, "inventory", id));
+        };
       });
     }
 
     function openViewer(item, startIndex = 0) {
-      const photos = getItemPhotos(item);
-      if (!photos.length) return;
+      const entries = getItemPhotoEntries(item);
+      if (!entries.length) return;
       viewerState = {
         itemId: item.id,
-        photos,
-        mainIndex: getItemMainIndex(item, photos),
-        index: Math.max(0, Math.min(startIndex, photos.length - 1)),
+        photos: entries.map(e => e.url),
+        mainIndex: getItemMainIndex(item, entries),
+        index: Math.max(0, Math.min(startIndex, entries.length - 1)),
         touchStartX: 0
       };
       renderViewer();
@@ -1040,22 +1062,30 @@
       });
     }
 
+    function revokeLocalDrafts() {
+      draftPhotos.forEach(p => {
+        if (p.isLocal && p.url && p.url.startsWith("blob:")) {
+          URL.revokeObjectURL(p.url);
+        }
+      });
+    }
+
     function renderDraftPhotos() {
       const grid = document.getElementById("photoPreviewGrid");
       if (!draftPhotos.length) {
-        photoStatusText.textContent = "Нажмите или перетащите снимки сюда";
+        photoStatusText.textContent = `Нажмите или перетащите снимки сюда (до ${MAX_PHOTOS_PER_ITEM})`;
         grid.innerHTML = "";
         grid.classList.add("hidden");
         return;
       }
       if (draftMainIndex >= draftPhotos.length) draftMainIndex = 0;
-      photoStatusText.textContent = `Выбрано фото: ${draftPhotos.length} (главное — №${draftMainIndex + 1})`;
+      photoStatusText.textContent = `Фото: ${draftPhotos.length} / ${MAX_PHOTOS_PER_ITEM} (главное — №${draftMainIndex + 1})`;
       grid.classList.remove("hidden");
-      grid.innerHTML = draftPhotos.map((src, i) => {
+      grid.innerHTML = draftPhotos.map((entry, i) => {
         const isMain = i === draftMainIndex;
         return `
           <div class="photo-tile ${isMain ? "is-main" : ""}">
-            <img src="${src}" alt="Фото ${i + 1}" />
+            <img src="${entry.url}" alt="Фото ${i + 1}" />
             <div class="photo-tile-bar">
               <button class="photo-tile-btn ${isMain ? "active" : ""}" data-main="${i}" type="button">${isMain ? "Главное" : "Главным"}</button>
               <button class="photo-tile-btn del" data-remove-photo="${i}" type="button" title="Удалить фото">✕</button>
@@ -1073,7 +1103,10 @@
       grid.querySelectorAll("[data-remove-photo]").forEach(btn => {
         btn.onclick = () => {
           const idx = Number(btn.dataset.removePhoto);
-          draftPhotos.splice(idx, 1);
+          const removed = draftPhotos.splice(idx, 1)[0];
+          if (removed?.isLocal && removed.url?.startsWith("blob:")) {
+            URL.revokeObjectURL(removed.url);
+          }
           if (draftMainIndex === idx) draftMainIndex = 0;
           else if (draftMainIndex > idx) draftMainIndex -= 1;
           renderDraftPhotos();
@@ -1082,6 +1115,7 @@
     }
 
     function openCreateModal() {
+      revokeLocalDrafts();
       editingId = null;
       modalTitle.textContent = "Новая позиция";
       saveBtn.textContent = "Сохранить";
@@ -1098,6 +1132,7 @@
     }
 
     function openEditModal(item) {
+      revokeLocalDrafts();
       editingId = item.id;
       modalTitle.textContent = "Редактирование позиции";
       saveBtn.textContent = "Сохранить изменения";
@@ -1112,7 +1147,7 @@
       document.getElementById("currencyInput").value = item.currency === "RUB" ? "BYN" : (item.currency || "BYN");
       document.getElementById("skuInput").value = item.sku || "";
       document.getElementById("noteInput").value = item.note || "";
-      draftPhotos = getItemPhotos(item);
+      draftPhotos = getItemPhotoEntries(item);
       draftMainIndex = getItemMainIndex(item, draftPhotos);
       renderDraftPhotos();
       updateConversion();
@@ -1125,19 +1160,22 @@
       }
     });
 
-    function compressImage(file) {
+    function compressFileToBlob(file, maxWidth = 1280, quality = 0.78) {
       return new Promise((res, rej) => {
-        if (!file) return res("");
+        if (!file) return res(null);
         const fr = new FileReader();
         fr.onload = () => {
           const img = new Image();
           img.onload = () => {
-            const scale = Math.min(1, 800 / img.width);
+            const scale = Math.min(1, maxWidth / img.width);
             const c = document.createElement("canvas");
-            c.width = Math.round(img.width * scale);
-            c.height = Math.round(img.height * scale);
+            c.width = Math.max(1, Math.round(img.width * scale));
+            c.height = Math.max(1, Math.round(img.height * scale));
             c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-            res(c.toDataURL("image/jpeg", 0.72));
+            c.toBlob((blob) => {
+              if (!blob) return rej(new Error("Ошибка сжатия изображения"));
+              res(blob);
+            }, "image/jpeg", quality);
           };
           img.onerror = rej;
           img.src = fr.result;
@@ -1148,13 +1186,26 @@
     }
 
     async function appendPhotoFiles(rawFiles) {
-      const files = [...(rawFiles || [])].filter(f => f.type.startsWith("image/"));
+      const availableSlots = MAX_PHOTOS_PER_ITEM - draftPhotos.length;
+      if (availableSlots <= 0) {
+        document.getElementById("formError").textContent = `Максимум ${MAX_PHOTOS_PER_ITEM} фото на позицию.`;
+        return;
+      }
+      const files = [...(rawFiles || [])]
+        .filter(f => f.type.startsWith("image/"))
+        .slice(0, availableSlots);
       if (!files.length) return;
-      photoStatusText.textContent = `Сжатие фото (${files.length})…`;
-      const compressed = await Promise.all(files.map(f => compressImage(f)));
-      const valid = compressed.filter(Boolean);
+      document.getElementById("formError").textContent = "";
+      photoStatusText.textContent = `Подготовка фото (${files.length})…`;
+      const blobs = await Promise.all(files.map(f => compressFileToBlob(f, 1280, 0.78)));
+      const entries = blobs.filter(Boolean).map(blob => ({
+        url: URL.createObjectURL(blob),
+        path: "",
+        blob,
+        isLocal: true
+      }));
       if (!draftPhotos.length) draftMainIndex = 0;
-      draftPhotos = [...draftPhotos, ...valid];
+      draftPhotos = [...draftPhotos, ...entries];
       renderDraftPhotos();
     }
 
@@ -1179,13 +1230,15 @@
     viewerSetMainBtn.onclick = async () => {
       const { itemId, index } = viewerState;
       if (!itemId) return;
+      const item = allItems.find(i => i.id === itemId);
+      const entries = item ? getItemPhotoEntries(item) : [];
       viewerState.mainIndex = index;
       cardPhotoIndexes[itemId] = index;
       renderViewer();
       try {
         await updateDoc(doc(db, "inventory", itemId), {
           mainPhotoIndex: index,
-          photo: viewerState.photos[index] || "",
+          photo: entries[index]?.url || viewerState.photos[index] || "",
           updatedAt: serverTimestamp()
         });
       } catch {
@@ -1239,7 +1292,9 @@
     document.getElementById("openModalBtn").onclick = openCreateModal;
     document.getElementById("closeModalBtn").onclick = () => {
       closeAllCombos();
+      revokeLocalDrafts();
       editingId = null;
+      draftPhotos = [];
       modalBackdrop.classList.add("hidden");
     };
 
@@ -1268,24 +1323,62 @@
       e.preventDefault();
       closeAllCombos();
       document.getElementById("formError").textContent = "";
-      const currency = document.getElementById("currencyInput").value === "RUB" ? "BYN" : document.getElementById("currencyInput").value;
-      const orderedPhotos = draftPhotos.length
-        ? [draftPhotos[draftMainIndex] || draftPhotos[0], ...draftPhotos.filter((_, idx) => idx !== draftMainIndex)]
-        : [];
-      const data = {
-        category: modalMode,
-        qty: Number(document.getElementById("qtyInput").value || 1),
-        condition: document.getElementById("conditionInput").value,
-        price: Number(document.getElementById("priceInput").value || 0),
-        currency,
-        sku: document.getElementById("skuInput").value.trim(),
-        note: document.getElementById("noteInput").value.trim(),
-        photos: orderedPhotos,
-        mainPhotoIndex: 0,
-        photo: orderedPhotos[0] || ""
-      };
-      document.querySelectorAll("#dynamicFields input").forEach(inp => { data[inp.name] = inp.value.trim(); });
+      const user = auth.currentUser;
+      if (!user) return;
+      saveBtn.disabled = true;
+      const prevBtnText = saveBtn.textContent;
       try {
+        const currency = document.getElementById("currencyInput").value === "RUB" ? "BYN" : document.getElementById("currencyInput").value;
+        const orderedDraft = draftPhotos.length
+          ? [draftPhotos[draftMainIndex] || draftPhotos[0], ...draftPhotos.filter((_, idx) => idx !== draftMainIndex)]
+          : [];
+
+        const prevItem = editingId ? allItems.find(i => i.id === editingId) : null;
+        const prevEntries = prevItem ? getItemPhotoEntries(prevItem) : [];
+        const prevPaths = prevEntries.map(p => p.path).filter(Boolean);
+
+        const itemFolderId = editingId || `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const uploadedEntries = [];
+        for (let i = 0; i < orderedDraft.length; i++) {
+          const entry = orderedDraft[i];
+          saveBtn.textContent = `Загрузка фото ${i + 1} / ${orderedDraft.length}…`;
+          if (entry.isLocal && entry.blob) {
+            const path = `inventory/${user.uid}/${itemFolderId}/${Date.now()}_${i}.jpg`;
+            const sRef = ref(storage, path);
+            await uploadBytes(sRef, entry.blob, { contentType: "image/jpeg" });
+            const url = await getDownloadURL(sRef);
+            uploadedEntries.push({ url, path });
+          } else {
+            uploadedEntries.push({ url: entry.url, path: entry.path || "" });
+          }
+        }
+
+        const keepPaths = new Set(uploadedEntries.map(p => p.path).filter(Boolean));
+        const removedPaths = prevPaths.filter(p => !keepPaths.has(p));
+        if (removedPaths.length) {
+          await Promise.allSettled(removedPaths.map(p => deleteObject(ref(storage, p))));
+        }
+
+        const photoUrls = uploadedEntries.map(p => p.url);
+        const photoPaths = uploadedEntries.map(p => p.path);
+
+        const data = {
+          category: modalMode,
+          qty: Number(document.getElementById("qtyInput").value || 1),
+          condition: document.getElementById("conditionInput").value,
+          price: Number(document.getElementById("priceInput").value || 0),
+          currency,
+          sku: document.getElementById("skuInput").value.trim(),
+          note: document.getElementById("noteInput").value.trim(),
+          photoUrls,
+          photoPaths,
+          photos: photoUrls,
+          mainPhotoIndex: 0,
+          photo: photoUrls[0] || ""
+        };
+        document.querySelectorAll("#dynamicFields input").forEach(inp => { data[inp.name] = inp.value.trim(); });
+
+        saveBtn.textContent = "Сохранение…";
         if (editingId) {
           await updateDoc(doc(db, "inventory", editingId), {
             ...data,
@@ -1298,14 +1391,25 @@
             createdAt: serverTimestamp()
           });
         }
+        revokeLocalDrafts();
         e.target.reset();
         editingId = null;
         draftPhotos = [];
         draftMainIndex = 0;
         renderDraftPhotos();
         modalBackdrop.classList.add("hidden");
-      } catch {
-        document.getElementById("formError").textContent = "Ошибка сохранения в Firestore (возможно, фото слишком много или великоваты).";
+      } catch (err) {
+        const code = err?.code || "";
+        if (code === "storage/unauthorized") {
+          document.getElementById("formError").textContent = "Нет доступа к Firebase Storage (проверьте правила Storage для авторизованных пользователей).";
+        } else if (code === "permission-denied") {
+          document.getElementById("formError").textContent = "Нет прав на запись в Firestore.";
+        } else {
+          document.getElementById("formError").textContent = `Ошибка загрузки/сохранения (${code || err?.message || "неизвестно"}).`;
+        }
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = prevBtnText;
       }
     };
 
