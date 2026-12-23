@@ -111,7 +111,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
       width: 100%;
       padding: 12px 14px;
       border-radius: 14px;
@@ -130,6 +131,7 @@
       display: flex;
       align-items: center;
       gap: 11px;
+      flex: 1 1 200px;
       min-width: 0;
     }
     .upload-icon {
@@ -145,17 +147,12 @@
       font-size: 18px;
     }
     .upload-title {
+      display: block;
       font-size: 14px;
       font-weight: 700;
       color: var(--text);
-    }
-    .upload-sub {
-      font-size: 12px;
-      color: var(--muted);
-      margin-top: 2px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
     }
     .upload-chip {
       flex: 0 0 auto;
@@ -561,15 +558,12 @@
         </div>
 
         <div style="margin-top:10px;">
-          <label class="field-label" for="photoInput">Фото (до 10 на позицию, хостинг Cloudinary)</label>
+          <label class="field-label" for="photoInput">Хостинг Cloudinary</label>
           <input id="photoInput" class="file-input-hidden" type="file" accept="image/*" multiple />
           <label id="photoDropzone" class="upload-dropzone" for="photoInput">
             <span class="upload-left">
               <span class="upload-icon">📷</span>
-              <span>
-                <span class="upload-title">Добавить фотографии</span>
-                <span id="photoStatusText" class="upload-sub">Нажмите или перетащите снимки сюда</span>
-              </span>
+              <span id="photoStatusText" class="upload-title">Добавить фотографии (до 10)</span>
             </span>
             <span class="upload-chip">Выбрать</span>
           </label>
@@ -813,6 +807,22 @@
       return p;
     }
 
+    function formatPriceBreakdown(price, currency) {
+      const p = Number(price || 0);
+      const cur = currency || "BYN";
+      const byn = toByn(p, cur);
+      const usd = rates.USD ? byn / rates.USD : 0;
+      const eur = rates.EUR ? byn / rates.EUR : 0;
+      const base = `${p} ${cur}`;
+      if (cur === "BYN") {
+        return `${base} · ≈ ${Math.round(usd)} USD · ≈ ${Math.round(eur)} EUR`;
+      }
+      if (cur === "USD") {
+        return `${base} · ≈ ${Math.round(byn)} BYN · ≈ ${Math.round(eur)} EUR`;
+      }
+      return `${base} · ≈ ${Math.round(byn)} BYN · ≈ ${Math.round(usd)} USD`;
+    }
+
     function updateConversion() {
       const price = Number(document.getElementById("priceInput").value || 0);
       const cur = document.getElementById("currencyInput").value;
@@ -864,7 +874,7 @@
         return;
       }
       list.innerHTML = filtered.map(item => {
-        const byn = toByn(item.price, item.currency || "BYN");
+        const priceText = formatPriceBreakdown(item.price, item.currency || "BYN");
         const specs = [item.brand, item.width && item.profile && item.diameter ? `${item.width}/${item.profile} R${item.diameter}` : "", item.rimBrand, item.pcd, item.season, item.condition].filter(Boolean).join(" · ");
         const entries = getItemPhotoEntries(item);
         const mainIdx = getItemMainIndex(item, entries);
@@ -886,7 +896,7 @@
               <div class="muted">${specs || "Без параметров"}</div>
               <div class="badges">
                 <span class="badge">× ${item.qty || 1}</span>
-                <span class="badge">${Number(item.price || 0)} ${item.currency || "BYN"} (≈ ${Math.round(byn)} BYN)</span>
+                <span class="badge">${priceText}</span>
                 ${entries.length ? `<span class="badge">Фото: ${entries.length}</span>` : ""}
               </div>
               ${item.note ? `<div class="muted" style="font-size:12px;">${item.note}</div>` : ""}
@@ -1067,13 +1077,13 @@
     function renderDraftPhotos() {
       const grid = document.getElementById("photoPreviewGrid");
       if (!draftPhotos.length) {
-        photoStatusText.textContent = `Нажмите или перетащите снимки сюда (до ${MAX_PHOTOS_PER_ITEM})`;
+        photoStatusText.textContent = `Добавить фотографии (до ${MAX_PHOTOS_PER_ITEM})`;
         grid.innerHTML = "";
         grid.classList.add("hidden");
         return;
       }
       if (draftMainIndex >= draftPhotos.length) draftMainIndex = 0;
-      photoStatusText.textContent = `Фото: ${draftPhotos.length} / ${MAX_PHOTOS_PER_ITEM} (главное — №${draftMainIndex + 1})`;
+      photoStatusText.textContent = `Добавить фотографии (${draftPhotos.length}/${MAX_PHOTOS_PER_ITEM}, главное №${draftMainIndex + 1})`;
       grid.classList.remove("hidden");
       grid.innerHTML = draftPhotos.map((entry, i) => {
         const isMain = i === draftMainIndex;
