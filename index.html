@@ -327,11 +327,6 @@
         </div>
 
         <div style="margin-top:10px;">
-          <label class="field-label">Подходит к автомобилям</label>
-          <textarea id="carsInput" rows="2" placeholder="Toyota Camry XV70, Skoda Octavia A7 — через запятую или с новой строки"></textarea>
-        </div>
-
-        <div style="margin-top:10px;">
           <label class="field-label">Фото</label>
           <input id="photoInput" type="file" accept="image/*" />
           <div id="photoPreviewWrap" class="hidden" style="margin-top:8px;">
@@ -396,10 +391,10 @@
         "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"
       ],
       tireType: [
-        "Легковые", "Внедорожные (SUV / 4x4)", "Коммерческие (C)", "RunFlat", "Усиленные (XL)", "Всесезонные"
+        "Легковые", "Грузовые"
       ],
       season: [
-        "Летние", "Зимние нешипованные (липучка)", "Зимние шипованные", "Всесезонные"
+        "Зимние", "Летние", "Всесезонные"
       ],
       country: [
         "Беларусь", "Россия", "Германия", "Франция", "Польша", "Испания", "Италия",
@@ -546,7 +541,6 @@
                 <span class="badge">× ${item.qty || 1}</span>
                 <span class="badge">${Number(item.price || 0)} ${item.currency || "BYN"} (≈ ${Math.round(byn)} BYN)</span>
               </div>
-              ${item.cars ? `<div class="muted" style="font-size:12px;">Авто: ${item.cars}</div>` : ""}
               ${item.note ? `<div class="muted" style="font-size:12px;">${item.note}</div>` : ""}
               <button class="btn danger" data-del="${item.id}" style="margin-top:8px;">Удалить</button>
             </div>
@@ -596,7 +590,7 @@
         `<div>
           <label class="field-label">${l}</label>
           <div class="combo">
-            <input name="${k}" autocomplete="off" placeholder="${l} — выбрать или ввести" />
+            <input name="${k}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="${l} — выбрать или ввести" />
             <div class="combo-menu hidden" data-menu="${k}"></div>
           </div>
         </div>`
@@ -723,7 +717,6 @@
         price: Number(document.getElementById("priceInput").value || 0),
         currency: document.getElementById("currencyInput").value,
         sku: document.getElementById("skuInput").value.trim(),
-        cars: document.getElementById("carsInput").value.trim(),
         note: document.getElementById("noteInput").value.trim(),
         photo: photoData,
         createdAt: serverTimestamp()
