@@ -174,15 +174,178 @@
       padding: 12px;
       margin-bottom: 10px;
       display: grid;
-      grid-template-columns: 76px 1fr;
+      grid-template-columns: 92px 1fr;
       gap: 12px;
       align-items: start;
     }
+    .thumb-box {
+      position: relative;
+      width: 92px;
+      height: 92px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
     .thumb {
-      width: 76px; height: 76px; border-radius: 12px;
+      width: 100%; height: 100%;
       object-fit: cover; background: var(--surface-2);
       display: grid; place-items: center; color: var(--muted); font-size: 12px;
+      cursor: pointer;
     }
+    .thumb-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,.22);
+      background: rgba(18,17,29,.78);
+      color: #fff;
+      font-size: 12px;
+      line-height: 1;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .thumb-nav.prev { left: 3px; }
+    .thumb-nav.next { right: 3px; }
+    .thumb-counter {
+      position: absolute;
+      right: 4px;
+      bottom: 4px;
+      background: rgba(18,17,29,.84);
+      color: #fff;
+      border-radius: 999px;
+      padding: 1px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      pointer-events: none;
+    }
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .photo-tile {
+      position: relative;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      padding: 4px;
+    }
+    .photo-tile.is-main {
+      border-color: var(--accent-2);
+      box-shadow: 0 0 0 1px var(--accent-2);
+    }
+    .photo-tile img {
+      width: 100%;
+      height: 92px;
+      object-fit: cover;
+      border-radius: 8px;
+      display: block;
+    }
+    .photo-tile-bar {
+      display: flex;
+      gap: 4px;
+      margin-top: 4px;
+    }
+    .photo-tile-btn {
+      flex: 1;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 4px 5px;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .photo-tile-btn.active {
+      background: var(--accent);
+      border-color: var(--accent-2);
+      color: #fff;
+    }
+    .photo-tile-btn.del {
+      flex: 0 0 auto;
+      background: var(--danger);
+      border-color: transparent;
+      color: #fff;
+      padding: 4px 7px;
+    }
+    .viewer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(7,6,14,.92);
+      z-index: 95;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+      gap: 12px;
+    }
+    .viewer-stage {
+      position: relative;
+      width: 100%;
+      max-width: 720px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .viewer-img {
+      max-width: 100%;
+      max-height: 74vh;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      object-fit: contain;
+      background: var(--surface);
+      user-select: none;
+      touch-action: pan-y;
+    }
+    .viewer-arrow {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 42px;
+      height: 42px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(27,25,43,.88);
+      color: #fff;
+      font-size: 20px;
+      cursor: pointer;
+    }
+    .viewer-arrow.prev { left: 8px; }
+    .viewer-arrow.next { right: 8px; }
+    .viewer-top {
+      width: 100%;
+      max-width: 720px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .viewer-dots {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .viewer-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      border: none;
+      background: var(--surface-3);
+      cursor: pointer;
+      padding: 0;
+    }
+    .viewer-dot.active { background: var(--accent-2); transform: scale(1.2); }
     .badges { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
     .badge {
       font-size: 11px; padding: 3px 8px; border-radius: 999px;
@@ -331,11 +494,9 @@
         </div>
 
         <div style="margin-top:10px;">
-          <label class="field-label">Фото</label>
-          <input id="photoInput" type="file" accept="image/*" />
-          <div id="photoPreviewWrap" class="hidden" style="margin-top:8px;">
-            <img id="photoPreview" class="thumb" style="width:110px; height:110px;" alt="" />
-          </div>
+          <label class="field-label">Фото (можно выбрать несколько)</label>
+          <input id="photoInput" type="file" accept="image/*" multiple />
+          <div id="photoPreviewGrid" class="photo-grid hidden"></div>
         </div>
 
         <div style="margin-top:10px;">
@@ -347,6 +508,25 @@
         <button id="saveBtn" class="btn" type="submit" style="width:100%; margin-top:14px;">Сохранить</button>
       </form>
     </div>
+  </div>
+
+  <div id="viewerBackdrop" class="viewer-backdrop hidden">
+    <div class="viewer-top">
+      <div class="badges" style="margin:0;">
+        <span id="viewerCounter" class="badge">1 / 1</span>
+        <span id="viewerMainBadge" class="badge hidden" style="color:#fff; background:var(--accent); border-color:var(--accent-2);">Главное фото</span>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="viewerSetMainBtn" class="btn secondary small" type="button">Сделать главным</button>
+        <button id="viewerCloseBtn" class="btn secondary small" type="button">✕</button>
+      </div>
+    </div>
+    <div class="viewer-stage" id="viewerStage">
+      <button id="viewerPrevBtn" class="viewer-arrow prev" type="button" aria-label="Назад">‹</button>
+      <img id="viewerImg" class="viewer-img" src="" alt="" />
+      <button id="viewerNextBtn" class="viewer-arrow next" type="button" aria-label="Вперёд">›</button>
+    </div>
+    <div id="viewerDots" class="viewer-dots"></div>
   </div>
 
   <script type="module">
@@ -455,7 +635,10 @@
     let filters = {};
     let paramsVisible = true;
     let rates = { USD: 3.03, EUR: 3.47, date: "" };
-    let photoData = "";
+    let draftPhotos = [];
+    let draftMainIndex = 0;
+    let cardPhotoIndexes = {};
+    let viewerState = { itemId: null, photos: [], mainIndex: 0, index: 0, touchStartX: 0 };
     let unsub = null;
 
     const authScreen = document.getElementById("authScreen");
@@ -467,6 +650,24 @@
     const itemForm = document.getElementById("itemForm");
     const refreshRatesBtn = document.getElementById("refreshRatesBtn");
     const ratesDatePill = document.getElementById("ratesDatePill");
+    const viewerBackdrop = document.getElementById("viewerBackdrop");
+    const viewerImg = document.getElementById("viewerImg");
+    const viewerCounter = document.getElementById("viewerCounter");
+    const viewerMainBadge = document.getElementById("viewerMainBadge");
+    const viewerSetMainBtn = document.getElementById("viewerSetMainBtn");
+    const viewerDots = document.getElementById("viewerDots");
+
+    function getItemPhotos(item) {
+      if (Array.isArray(item.photos) && item.photos.length) return item.photos.filter(Boolean);
+      return item.photo ? [item.photo] : [];
+    }
+
+    function getItemMainIndex(item, photos) {
+      if (!photos.length) return 0;
+      const idx = Number(item.mainPhotoIndex);
+      if (Number.isInteger(idx) && idx >= 0 && idx < photos.length) return idx;
+      return 0;
+    }
 
     function formatNbrbDate(isoDate) {
       const clean = String(isoDate || "").slice(0, 10);
@@ -572,15 +773,28 @@
       list.innerHTML = filtered.map(item => {
         const byn = toByn(item.price, item.currency || "BYN");
         const specs = [item.brand, item.width && item.profile && item.diameter ? `${item.width}/${item.profile} R${item.diameter}` : "", item.rimBrand, item.pcd, item.season, item.condition].filter(Boolean).join(" · ");
+        const photos = getItemPhotos(item);
+        const mainIdx = getItemMainIndex(item, photos);
+        const rawIdx = cardPhotoIndexes[item.id] ?? mainIdx;
+        const curIdx = photos.length ? ((rawIdx % photos.length) + photos.length) % photos.length : 0;
+        const curPhoto = photos[curIdx] || "";
         return `
           <div class="item-card">
-            ${item.photo ? `<img class="thumb" src="${item.photo}" alt="" />` : `<div class="thumb">Фото</div>`}
+            <div class="thumb-box">
+              ${curPhoto ? `<img class="thumb" data-open-viewer="${item.id}" data-idx="${curIdx}" src="${curPhoto}" alt="" />` : `<div class="thumb">Фото</div>`}
+              ${photos.length > 1 ? `
+                <button class="thumb-nav prev" data-card-prev="${item.id}" type="button" aria-label="Предыдущее фото">‹</button>
+                <button class="thumb-nav next" data-card-next="${item.id}" type="button" aria-label="Следующее фото">›</button>
+                <span class="thumb-counter">${curIdx + 1}/${photos.length}</span>
+              ` : ""}
+            </div>
             <div>
               <div style="font-weight:800;">${item.sku ? item.sku + " · " : ""}${item.category}</div>
               <div class="muted">${specs || "Без параметров"}</div>
               <div class="badges">
                 <span class="badge">× ${item.qty || 1}</span>
                 <span class="badge">${Number(item.price || 0)} ${item.currency || "BYN"} (≈ ${Math.round(byn)} BYN)</span>
+                ${photos.length ? `<span class="badge">Фото: ${photos.length}</span>` : ""}
               </div>
               ${item.note ? `<div class="muted" style="font-size:12px;">${item.note}</div>` : ""}
               <div class="card-actions">
@@ -590,6 +804,35 @@
             </div>
           </div>`;
       }).join("");
+
+      list.querySelectorAll("[data-card-prev]").forEach(btn => {
+        btn.onclick = () => {
+          const item = allItems.find(i => i.id === btn.dataset.cardPrev);
+          const photos = item ? getItemPhotos(item) : [];
+          if (!photos.length) return;
+          const prev = cardPhotoIndexes[item.id] ?? getItemMainIndex(item, photos);
+          cardPhotoIndexes[item.id] = (prev - 1 + photos.length) % photos.length;
+          renderList();
+        };
+      });
+
+      list.querySelectorAll("[data-card-next]").forEach(btn => {
+        btn.onclick = () => {
+          const item = allItems.find(i => i.id === btn.dataset.cardNext);
+          const photos = item ? getItemPhotos(item) : [];
+          if (!photos.length) return;
+          const prev = cardPhotoIndexes[item.id] ?? getItemMainIndex(item, photos);
+          cardPhotoIndexes[item.id] = (prev + 1) % photos.length;
+          renderList();
+        };
+      });
+
+      list.querySelectorAll("[data-open-viewer]").forEach(img => {
+        img.onclick = () => {
+          const item = allItems.find(i => i.id === img.dataset.openViewer);
+          if (item) openViewer(item, Number(img.dataset.idx || 0));
+        };
+      });
 
       list.querySelectorAll("[data-edit]").forEach(btn => {
         btn.onclick = () => {
@@ -601,6 +844,52 @@
       list.querySelectorAll("[data-del]").forEach(btn => {
         btn.onclick = () => deleteDoc(doc(db, "inventory", btn.dataset.del));
       });
+    }
+
+    function openViewer(item, startIndex = 0) {
+      const photos = getItemPhotos(item);
+      if (!photos.length) return;
+      viewerState = {
+        itemId: item.id,
+        photos,
+        mainIndex: getItemMainIndex(item, photos),
+        index: Math.max(0, Math.min(startIndex, photos.length - 1)),
+        touchStartX: 0
+      };
+      renderViewer();
+      viewerBackdrop.classList.remove("hidden");
+    }
+
+    function renderViewer() {
+      const { photos, index, mainIndex } = viewerState;
+      if (!photos.length) {
+        viewerBackdrop.classList.add("hidden");
+        return;
+      }
+      viewerImg.src = photos[index];
+      viewerCounter.textContent = `${index + 1} / ${photos.length}`;
+      const isMain = index === mainIndex;
+      viewerMainBadge.classList.toggle("hidden", !isMain);
+      viewerSetMainBtn.textContent = isMain ? "Главное фото" : "Сделать главным";
+      viewerSetMainBtn.disabled = isMain;
+      viewerDots.innerHTML = photos.map((_, i) =>
+        `<button class="viewer-dot ${i === index ? "active" : ""}" data-dot="${i}" type="button" aria-label="Фото ${i + 1}"></button>`
+      ).join("");
+      viewerDots.querySelectorAll("[data-dot]").forEach(d => {
+        d.onclick = () => {
+          viewerState.index = Number(d.dataset.dot);
+          renderViewer();
+        };
+      });
+    }
+
+    function stepViewer(delta) {
+      const len = viewerState.photos.length;
+      if (!len) return;
+      viewerState.index = (viewerState.index + delta + len) % len;
+      if (viewerState.itemId) cardPhotoIndexes[viewerState.itemId] = viewerState.index;
+      renderViewer();
+      renderList();
     }
 
     function closeAllCombos(exceptKey = "") {
@@ -672,16 +961,43 @@
       });
     }
 
-    function setPhotoPreview(src) {
-      const wrap = document.getElementById("photoPreviewWrap");
-      const prev = document.getElementById("photoPreview");
-      if (src) {
-        prev.src = src;
-        wrap.classList.remove("hidden");
-      } else {
-        prev.src = "";
-        wrap.classList.add("hidden");
+    function renderDraftPhotos() {
+      const grid = document.getElementById("photoPreviewGrid");
+      if (!draftPhotos.length) {
+        grid.innerHTML = "";
+        grid.classList.add("hidden");
+        return;
       }
+      if (draftMainIndex >= draftPhotos.length) draftMainIndex = 0;
+      grid.classList.remove("hidden");
+      grid.innerHTML = draftPhotos.map((src, i) => {
+        const isMain = i === draftMainIndex;
+        return `
+          <div class="photo-tile ${isMain ? "is-main" : ""}">
+            <img src="${src}" alt="Фото ${i + 1}" />
+            <div class="photo-tile-bar">
+              <button class="photo-tile-btn ${isMain ? "active" : ""}" data-main="${i}" type="button">${isMain ? "Главное" : "Главным"}</button>
+              <button class="photo-tile-btn del" data-remove-photo="${i}" type="button" title="Удалить фото">✕</button>
+            </div>
+          </div>`;
+      }).join("");
+
+      grid.querySelectorAll("[data-main]").forEach(btn => {
+        btn.onclick = () => {
+          draftMainIndex = Number(btn.dataset.main);
+          renderDraftPhotos();
+        };
+      });
+
+      grid.querySelectorAll("[data-remove-photo]").forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.removePhoto);
+          draftPhotos.splice(idx, 1);
+          if (draftMainIndex === idx) draftMainIndex = 0;
+          else if (draftMainIndex > idx) draftMainIndex -= 1;
+          renderDraftPhotos();
+        };
+      });
     }
 
     function openCreateModal() {
@@ -690,8 +1006,9 @@
       saveBtn.textContent = "Сохранить";
       document.getElementById("formError").textContent = "";
       itemForm.reset();
-      photoData = "";
-      setPhotoPreview("");
+      draftPhotos = [];
+      draftMainIndex = 0;
+      renderDraftPhotos();
       modalMode = activeTab === "Диски" ? "Диски" : "Шины";
       document.querySelectorAll("#modalTabs .tab").forEach(b => b.classList.toggle("active", b.dataset.mode === modalMode));
       renderModalFields({});
@@ -714,8 +1031,9 @@
       document.getElementById("currencyInput").value = item.currency === "RUB" ? "BYN" : (item.currency || "BYN");
       document.getElementById("skuInput").value = item.sku || "";
       document.getElementById("noteInput").value = item.note || "";
-      photoData = item.photo || "";
-      setPhotoPreview(photoData);
+      draftPhotos = getItemPhotos(item);
+      draftMainIndex = getItemMainIndex(item, draftPhotos);
+      renderDraftPhotos();
       updateConversion();
       modalBackdrop.classList.remove("hidden");
     }
@@ -760,6 +1078,42 @@
     document.getElementById("logoutBtn").onclick = () => signOut(auth);
     refreshRatesBtn.onclick = () => loadRates(true);
 
+    document.getElementById("viewerPrevBtn").onclick = () => stepViewer(-1);
+    document.getElementById("viewerNextBtn").onclick = () => stepViewer(1);
+    document.getElementById("viewerCloseBtn").onclick = () => viewerBackdrop.classList.add("hidden");
+    viewerBackdrop.onclick = (e) => {
+      if (e.target === viewerBackdrop) viewerBackdrop.classList.add("hidden");
+    };
+    viewerSetMainBtn.onclick = async () => {
+      const { itemId, index } = viewerState;
+      if (!itemId) return;
+      viewerState.mainIndex = index;
+      cardPhotoIndexes[itemId] = index;
+      renderViewer();
+      try {
+        await updateDoc(doc(db, "inventory", itemId), {
+          mainPhotoIndex: index,
+          photo: viewerState.photos[index] || "",
+          updatedAt: serverTimestamp()
+        });
+      } catch {
+        // Ошибка обновления главного фото в Firestore
+      }
+    };
+    viewerImg.addEventListener("touchstart", (e) => {
+      viewerState.touchStartX = e.changedTouches[0].clientX;
+    }, { passive: true });
+    viewerImg.addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - viewerState.touchStartX;
+      if (Math.abs(dx) > 40) stepViewer(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    document.addEventListener("keydown", (e) => {
+      if (viewerBackdrop.classList.contains("hidden")) return;
+      if (e.key === "ArrowLeft") stepViewer(-1);
+      if (e.key === "ArrowRight") stepViewer(1);
+      if (e.key === "Escape") viewerBackdrop.classList.add("hidden");
+    });
+
     document.querySelectorAll("#catTabs .tab").forEach(btn => {
       btn.onclick = () => {
         document.querySelectorAll("#catTabs .tab").forEach(b => b.classList.remove("active"));
@@ -798,10 +1152,14 @@
     };
 
     document.getElementById("photoInput").onchange = async (e) => {
-      const f = e.target.files[0];
-      if (!f) return;
-      photoData = await compressImage(f);
-      setPhotoPreview(photoData);
+      const files = [...(e.target.files || [])];
+      if (!files.length) return;
+      const compressed = await Promise.all(files.map(f => compressImage(f)));
+      const valid = compressed.filter(Boolean);
+      if (!draftPhotos.length) draftMainIndex = 0;
+      draftPhotos = [...draftPhotos, ...valid];
+      renderDraftPhotos();
+      e.target.value = "";
     };
 
     itemForm.onsubmit = async (e) => {
@@ -809,6 +1167,9 @@
       closeAllCombos();
       document.getElementById("formError").textContent = "";
       const currency = document.getElementById("currencyInput").value === "RUB" ? "BYN" : document.getElementById("currencyInput").value;
+      const orderedPhotos = draftPhotos.length
+        ? [draftPhotos[draftMainIndex] || draftPhotos[0], ...draftPhotos.filter((_, idx) => idx !== draftMainIndex)]
+        : [];
       const data = {
         category: modalMode,
         qty: Number(document.getElementById("qtyInput").value || 1),
@@ -817,7 +1178,9 @@
         currency,
         sku: document.getElementById("skuInput").value.trim(),
         note: document.getElementById("noteInput").value.trim(),
-        photo: photoData
+        photos: orderedPhotos,
+        mainPhotoIndex: 0,
+        photo: orderedPhotos[0] || ""
       };
       document.querySelectorAll("#dynamicFields input").forEach(inp => { data[inp.name] = inp.value.trim(); });
       try {
@@ -826,6 +1189,7 @@
             ...data,
             updatedAt: serverTimestamp()
           });
+          cardPhotoIndexes[editingId] = 0;
         } else {
           await addDoc(collection(db, "inventory"), {
             ...data,
@@ -834,11 +1198,12 @@
         }
         e.target.reset();
         editingId = null;
-        photoData = "";
-        setPhotoPreview("");
+        draftPhotos = [];
+        draftMainIndex = 0;
+        renderDraftPhotos();
         modalBackdrop.classList.add("hidden");
       } catch {
-        document.getElementById("formError").textContent = "Ошибка сохранения в Firestore (возможно, фото великовато).";
+        document.getElementById("formError").textContent = "Ошибка сохранения в Firestore (возможно, фото слишком много или великоваты).";
       }
     };
 
