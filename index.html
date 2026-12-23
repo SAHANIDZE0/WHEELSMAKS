@@ -23,7 +23,7 @@
       --danger: #ef4444;
       --radius: 14px;
     }
-    *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -82,7 +82,7 @@
       background: var(--surface-2); color: var(--text); font-size: 13px; cursor: pointer;
     }
     .chip.active { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
-    select, input[type="number"], input[type="text"], input[type="file"] {
+    select, input[type="number"], input[type="text"] {
       width: 100%; padding: 11px 12px; border-radius: 10px;
       border: 1px solid var(--border); background: var(--surface-2);
       color: var(--text); font-size: 15px;
@@ -215,21 +215,21 @@
         </div>
       </div>
 
-      <div class="field">
-        <span class="label">Количество (шт.)</span>
-        <div class="chips" data-target="qty">
-          <button type="button" class="chip" data-value="1">1</button>
-          <button type="button" class="chip" data-value="2">2</button>
-          <button type="button" class="chip active" data-value="4">4</button>
-          <button type="button" class="chip" data-value="6">6</button>
-          <button type="button" class="chip" data-value="8">8</button>
+      <div class="grid-2">
+        <div class="field">
+          <label class="label" for="qty">Количество (шт.)</label>
+          <select id="qty">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="4" selected>4</option>
+            <option value="6">6</option>
+            <option value="8">8</option>
+          </select>
         </div>
-        <input type="hidden" id="qty" value="4" />
-      </div>
-
-      <div class="field">
-        <label class="label" for="priceByn">Цена за шт. (BYN)</label>
-        <input type="number" id="priceByn" min="0" step="1" placeholder="Например, 220" required />
+        <div class="field">
+          <label class="label" for="priceByn">Цена за шт. (BYN)</label>
+          <input type="number" id="priceByn" min="0" step="1" placeholder="Например, 220" required />
+        </div>
       </div>
 
       <div class="field">
@@ -291,7 +291,6 @@
     let activeTab = "tires";
     let compressedPhoto = "";
     let usdRate = 3.25;
-    let eurRate = 3.55;
     let db = null;
     let useCloud = false;
     let localItems = JSON.parse(localStorage.getItem("wheelmaks_items_v1") || "[]");
@@ -301,41 +300,29 @@
     const nbrbRateEl = document.getElementById("nbrbRate");
     const itemsList = document.getElementById("itemsList");
 
-    // Курсы НБРБ (USD 431, EUR 451)
+    // Курс НБРБ (USD)
     try {
-      const [usdRes, eurRes] = await Promise.all([
-        fetch("https://api.nbrb.by/exrates/rates/431"),
-        fetch("https://api.nbrb.by/exrates/rates/451")
-      ]);
-      if (usdRes.ok) {
-        const data = await usdRes.json();
-        if (data?.Cur_OfficialRate) usdRate = Number(data.Cur_OfficialRate);
+      const res = await fetch("https://api.nbrb.by/exrates/rates/431");
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.Cur_OfficialRate) {
+          usdRate = Number(data.Cur_OfficialRate);
+          nbrbRateEl.textContent = `USD: ${usdRate.toFixed(4)} BYN`;
+        }
       }
-      if (eurRes.ok) {
-        const data = await eurRes.json();
-        if (data?.Cur_OfficialRate) eurRate = Number(data.Cur_OfficialRate);
-      }
-      nbrbRateEl.textContent = `USD ${usdRate.toFixed(2)} · EUR ${eurRate.toFixed(2)}`;
     } catch {
-      nbrbRateEl.textContent = `USD ≈ ${usdRate.toFixed(2)} · EUR ≈ ${eurRate.toFixed(2)}`;
-    }
-
-    function setChipsValue(targetId, value) {
-      const input = document.getElementById(targetId);
-      const group = document.querySelector(`.chips[data-target="${targetId}"]`);
-      if (input) input.value = value;
-      if (!group) return;
-      group.querySelectorAll(".chip").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.value === value);
-      });
+      nbrbRateEl.textContent = `USD ≈ ${usdRate.toFixed(2)} BYN`;
     }
 
     // Чипсы
     document.querySelectorAll(".chips").forEach(group => {
+      const input = document.getElementById(group.dataset.target);
       group.addEventListener("click", e => {
         const btn = e.target.closest(".chip");
         if (!btn) return;
-        setChipsValue(group.dataset.target, btn.dataset.value);
+        group.querySelectorAll(".chip").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        if (input) input.value = btn.dataset.value;
       });
     });
 
@@ -431,10 +418,6 @@
       }
 
       e.target.reset();
-      setChipsValue("carType", "Легковой");
-      setChipsValue("season", "Зимние");
-      setChipsValue("rimType", "Литой");
-      setChipsValue("qty", "4");
       compressedPhoto = "";
       document.getElementById("previewBox").style.display = "none";
     });
@@ -456,16 +439,14 @@
         return;
       }
       itemsList.innerHTML = filtered.map(item => {
-        const price = Number(item.priceByn || 0);
-        const usd = (price / usdRate).toFixed(0);
-        const eur = (price / eurRate).toFixed(0);
+        const usd = (Number(item.priceByn || 0) / usdRate).toFixed(0);
         return `
           <article class="item">
             <img src="${item.photo || "./icon.png"}" alt="" />
             <div>
               <div class="item-title">${item.title}</div>
               <div class="item-meta">${item.meta}</div>
-              <div class="item-price">${price} BYN (~$${usd} · ~€${eur})</div>
+              <div class="item-price">${item.priceByn} BYN (~$${usd})</div>
             </div>
             <button type="button" class="btn btn-danger" data-del="${item.id}">✕</button>
           </article>
