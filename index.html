@@ -150,6 +150,7 @@
     .btn.secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
     .btn.danger { background: var(--danger); padding: 7px 11px; font-size: 12px; }
     .btn.small { padding: 7px 11px; font-size: 12px; }
+    .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .fab-wrap {
       position: fixed; right: 16px; bottom: 16px; z-index: 20;
     }
@@ -279,7 +280,7 @@
   <div id="modalBackdrop" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-head">
-        <h3 style="margin:0;">Новая позиция</h3>
+        <h3 id="modalTitle" style="margin:0;">Новая позиция</h3>
         <button id="closeModalBtn" class="btn secondary small" type="button">✕</button>
       </div>
 
@@ -339,7 +340,7 @@
         </div>
 
         <div id="formError" class="error"></div>
-        <button class="btn" type="submit" style="width:100%; margin-top:14px;">Сохранить</button>
+        <button id="saveBtn" class="btn" type="submit" style="width:100%; margin-top:14px;">Сохранить</button>
       </form>
     </div>
   </div>
@@ -347,7 +348,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
-    import { getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+    import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyDlHouKLZNTzoi-d7e2lg18Qk44e_S43uo",
@@ -446,6 +447,7 @@
     let allItems = [];
     let activeTab = "Шины";
     let modalMode = "Шины";
+    let editingId = null;
     let filters = {};
     let paramsVisible = true;
     let rates = { USD: 3.03, EUR: 3.47, date: "" };
@@ -456,6 +458,9 @@
     const appScreen = document.getElementById("appScreen");
     const fabWrap = document.getElementById("fabWrap");
     const modalBackdrop = document.getElementById("modalBackdrop");
+    const modalTitle = document.getElementById("modalTitle");
+    const saveBtn = document.getElementById("saveBtn");
+    const itemForm = document.getElementById("itemForm");
 
     async function loadRates() {
       try {
@@ -547,10 +552,20 @@
                 <span class="badge">${Number(item.price || 0)} ${item.currency || "BYN"} (≈ ${Math.round(byn)} BYN)</span>
               </div>
               ${item.note ? `<div class="muted" style="font-size:12px;">${item.note}</div>` : ""}
-              <button class="btn danger" data-del="${item.id}" style="margin-top:8px;">Удалить</button>
+              <div class="card-actions">
+                <button class="btn secondary small" data-edit="${item.id}" type="button">Редактировать</button>
+                <button class="btn danger" data-del="${item.id}" type="button">Удалить</button>
+              </div>
             </div>
           </div>`;
       }).join("");
+
+      list.querySelectorAll("[data-edit]").forEach(btn => {
+        btn.onclick = () => {
+          const item = allItems.find(i => i.id === btn.dataset.edit);
+          if (item) openEditModal(item);
+        };
+      });
 
       list.querySelectorAll("[data-del]").forEach(btn => {
         btn.onclick = () => deleteDoc(doc(db, "inventory", btn.dataset.del));
@@ -585,21 +600,22 @@
       });
     }
 
-    function renderModalFields() {
+    function renderModalFields(values = {}) {
       const container = document.getElementById("dynamicFields");
       const qtyLabel = document.getElementById("qtyLabel");
       const fields = modalMode === "Диски" ? RIM_FIELDS : TIRE_FIELDS;
       qtyLabel.textContent = modalMode === "Диски" ? "Количество дисков" : "Количество шин";
 
-      const inputsHtml = fields.map(([k, l]) =>
-        `<div>
+      const inputsHtml = fields.map(([k, l]) => {
+        const val = String(values[k] ?? "").replace(/"/g, "&quot;");
+        return `<div>
           <label class="field-label">${l}</label>
           <div class="combo">
-            <input name="${k}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="${l} — выбрать или ввести" />
+            <input name="${k}" value="${val}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="${l} — выбрать или ввести" />
             <div class="combo-menu hidden" data-menu="${k}"></div>
           </div>
-        </div>`
-      ).join("");
+        </div>`;
+      }).join("");
 
       container.innerHTML =
         `<div class="section-title">${modalMode === "Диски" ? "Диски" : "Шины"}</div>` +
@@ -623,6 +639,54 @@
           menu.classList.remove("hidden");
         });
       });
+    }
+
+    function setPhotoPreview(src) {
+      const wrap = document.getElementById("photoPreviewWrap");
+      const prev = document.getElementById("photoPreview");
+      if (src) {
+        prev.src = src;
+        wrap.classList.remove("hidden");
+      } else {
+        prev.src = "";
+        wrap.classList.add("hidden");
+      }
+    }
+
+    function openCreateModal() {
+      editingId = null;
+      modalTitle.textContent = "Новая позиция";
+      saveBtn.textContent = "Сохранить";
+      document.getElementById("formError").textContent = "";
+      itemForm.reset();
+      photoData = "";
+      setPhotoPreview("");
+      modalMode = activeTab === "Диски" ? "Диски" : "Шины";
+      document.querySelectorAll("#modalTabs .tab").forEach(b => b.classList.toggle("active", b.dataset.mode === modalMode));
+      renderModalFields({});
+      updateConversion();
+      modalBackdrop.classList.remove("hidden");
+    }
+
+    function openEditModal(item) {
+      editingId = item.id;
+      modalTitle.textContent = "Редактирование позиции";
+      saveBtn.textContent = "Сохранить изменения";
+      document.getElementById("formError").textContent = "";
+      itemForm.reset();
+      modalMode = item.category === "Диски" ? "Диски" : "Шины";
+      document.querySelectorAll("#modalTabs .tab").forEach(b => b.classList.toggle("active", b.dataset.mode === modalMode));
+      renderModalFields(item);
+      document.getElementById("qtyInput").value = item.qty || 1;
+      document.getElementById("conditionInput").value = item.condition || "Новое";
+      document.getElementById("priceInput").value = item.price ?? 0;
+      document.getElementById("currencyInput").value = item.currency === "RUB" ? "BYN" : (item.currency || "BYN");
+      document.getElementById("skuInput").value = item.sku || "";
+      document.getElementById("noteInput").value = item.note || "";
+      photoData = item.photo || "";
+      setPhotoPreview(photoData);
+      updateConversion();
+      modalBackdrop.classList.remove("hidden");
     }
 
     document.addEventListener("click", (e) => {
@@ -677,10 +741,14 @@
 
     document.querySelectorAll("#modalTabs .tab").forEach(btn => {
       btn.onclick = () => {
+        const currentValues = {};
+        document.querySelectorAll("#dynamicFields input").forEach(inp => {
+          currentValues[inp.name] = inp.value;
+        });
         document.querySelectorAll("#modalTabs .tab").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
         modalMode = btn.dataset.mode;
-        renderModalFields();
+        renderModalFields(currentValues);
       };
     });
 
@@ -690,15 +758,10 @@
     document.getElementById("priceInput").oninput = updateConversion;
     document.getElementById("currencyInput").onchange = updateConversion;
 
-    document.getElementById("openModalBtn").onclick = () => {
-      modalMode = activeTab === "Диски" ? "Диски" : "Шины";
-      document.querySelectorAll("#modalTabs .tab").forEach(b => b.classList.toggle("active", b.dataset.mode === modalMode));
-      renderModalFields();
-      updateConversion();
-      modalBackdrop.classList.remove("hidden");
-    };
+    document.getElementById("openModalBtn").onclick = openCreateModal;
     document.getElementById("closeModalBtn").onclick = () => {
       closeAllCombos();
+      editingId = null;
       modalBackdrop.classList.add("hidden");
     };
 
@@ -706,12 +769,10 @@
       const f = e.target.files[0];
       if (!f) return;
       photoData = await compressImage(f);
-      const prev = document.getElementById("photoPreview");
-      prev.src = photoData;
-      document.getElementById("photoPreviewWrap").classList.remove("hidden");
+      setPhotoPreview(photoData);
     };
 
-    document.getElementById("itemForm").onsubmit = async (e) => {
+    itemForm.onsubmit = async (e) => {
       e.preventDefault();
       closeAllCombos();
       document.getElementById("formError").textContent = "";
@@ -724,15 +785,25 @@
         currency,
         sku: document.getElementById("skuInput").value.trim(),
         note: document.getElementById("noteInput").value.trim(),
-        photo: photoData,
-        createdAt: serverTimestamp()
+        photo: photoData
       };
       document.querySelectorAll("#dynamicFields input").forEach(inp => { data[inp.name] = inp.value.trim(); });
       try {
-        await addDoc(collection(db, "inventory"), data);
+        if (editingId) {
+          await updateDoc(doc(db, "inventory", editingId), {
+            ...data,
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          await addDoc(collection(db, "inventory"), {
+            ...data,
+            createdAt: serverTimestamp()
+          });
+        }
         e.target.reset();
+        editingId = null;
         photoData = "";
-        document.getElementById("photoPreviewWrap").classList.add("hidden");
+        setPhotoPreview("");
         modalBackdrop.classList.add("hidden");
       } catch {
         document.getElementById("formError").textContent = "Ошибка сохранения в Firestore (возможно, фото великовато).";
