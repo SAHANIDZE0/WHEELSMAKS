@@ -561,7 +561,7 @@
         </div>
 
         <div style="margin-top:10px;">
-          <label class="field-label" for="photoInput">Фото (до 10 на позицию, хранятся в облаке)</label>
+          <label class="field-label" for="photoInput">Фото (до 10 на позицию, хостинг Cloudinary)</label>
           <input id="photoInput" class="file-input-hidden" type="file" accept="image/*" multiple />
           <label id="photoDropzone" class="upload-dropzone" for="photoInput">
             <span class="upload-left">
@@ -610,7 +610,6 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
     import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
-    import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-storage.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyDlHouKLZNTzoi-d7e2lg18Qk44e_S43uo",
@@ -622,12 +621,13 @@
       measurementId: "G-ZMM0HGSCP5"
     };
 
+    const CLOUDINARY_CLOUD_NAME = "fbdahmyx";
+    const CLOUDINARY_UPLOAD_PRESET = "wheels";
     const MAX_PHOTOS_PER_ITEM = 10;
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
-    const storage = getStorage(app);
 
     const TIRE_FIELDS = [
       ["brand", "Фирма"], ["width", "Ширина, мм"], ["profile", "Высота профиля, %"],
@@ -716,7 +716,7 @@
     let filters = {};
     let paramsVisible = true;
     let rates = { USD: 3.03, EUR: 3.47, date: "" };
-    // Элемент: { url: string, path: string, blob?: Blob, isLocal?: boolean }
+    // Элемент: { url: string, publicId?: string, blob?: Blob, previewUrl?: string, isLocal?: boolean }
     let draftPhotos = [];
     let draftMainIndex = 0;
     let cardPhotoIndexes = {};
@@ -747,10 +747,10 @@
         : (Array.isArray(item.photos) && item.photos.length
           ? item.photos.filter(Boolean)
           : (item.photo ? [item.photo] : []));
-      const paths = Array.isArray(item.photoPaths) ? item.photoPaths : [];
+      const publicIds = Array.isArray(item.photoPublicIds) ? item.photoPublicIds : [];
       return urls.map((url, idx) => ({
         url,
-        path: paths[idx] || "",
+        publicId: publicIds[idx] || "",
         isLocal: false
       }));
     }
@@ -936,13 +936,7 @@
 
       list.querySelectorAll("[data-del]").forEach(btn => {
         btn.onclick = async () => {
-          const id = btn.dataset.del;
-          const item = allItems.find(i => i.id === id);
-          if (item) {
-            const paths = getItemPhotoEntries(item).map(e => e.path).filter(Boolean);
-            await Promise.allSettled(paths.map(p => deleteObject(ref(storage, p))));
-          }
-          await deleteDoc(doc(db, "inventory", id));
+          await deleteDoc(doc(db, "inventory", btn.dataset.del));
         };
       });
     }
@@ -1064,8 +1058,8 @@
 
     function revokeLocalDrafts() {
       draftPhotos.forEach(p => {
-        if (p.isLocal && p.url && p.url.startsWith("blob:")) {
-          URL.revokeObjectURL(p.url);
+        if (p.isLocal && p.previewUrl && p.previewUrl.startsWith("blob:")) {
+          URL.revokeObjectURL(p.previewUrl);
         }
       });
     }
@@ -1083,9 +1077,10 @@
       grid.classList.remove("hidden");
       grid.innerHTML = draftPhotos.map((entry, i) => {
         const isMain = i === draftMainIndex;
+        const src = entry.previewUrl || entry.url;
         return `
           <div class="photo-tile ${isMain ? "is-main" : ""}">
-            <img src="${entry.url}" alt="Фото ${i + 1}" />
+            <img src="${src}" alt="Фото ${i + 1}" />
             <div class="photo-tile-bar">
               <button class="photo-tile-btn ${isMain ? "active" : ""}" data-main="${i}" type="button">${isMain ? "Главное" : "Главным"}</button>
               <button class="photo-tile-btn del" data-remove-photo="${i}" type="button" title="Удалить фото">✕</button>
@@ -1104,8 +1099,8 @@
         btn.onclick = () => {
           const idx = Number(btn.dataset.removePhoto);
           const removed = draftPhotos.splice(idx, 1)[0];
-          if (removed?.isLocal && removed.url?.startsWith("blob:")) {
-            URL.revokeObjectURL(removed.url);
+          if (removed?.isLocal && removed.previewUrl?.startsWith("blob:")) {
+            URL.revokeObjectURL(removed.previewUrl);
           }
           if (draftMainIndex === idx) draftMainIndex = 0;
           else if (draftMainIndex > idx) draftMainIndex -= 1;
@@ -1160,7 +1155,7 @@
       }
     });
 
-    function compressFileToBlob(file, maxWidth = 1280, quality = 0.78) {
+    function compressFileToBlob(file, maxWidth = 1024, quality = 0.72) {
       return new Promise((res, rej) => {
         if (!file) return res(null);
         const fr = new FileReader();
@@ -1185,6 +1180,26 @@
       });
     }
 
+    async function uploadToCloudinary(blob, publicIdBase) {
+      const formData = new FormData();
+      formData.append("file", blob, `${publicIdBase}.jpg`);
+      formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+      formData.append("folder", "wheelmaks/inventory");
+
+      const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(CLOUDINARY_CLOUD_NAME)}/image/upload`,
+        { method: "POST", body: formData }
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.secure_url) {
+        throw new Error(json?.error?.message || `Cloudinary HTTP ${res.status}`);
+      }
+      return {
+        url: json.secure_url,
+        publicId: json.public_id || ""
+      };
+    }
+
     async function appendPhotoFiles(rawFiles) {
       const availableSlots = MAX_PHOTOS_PER_ITEM - draftPhotos.length;
       if (availableSlots <= 0) {
@@ -1197,11 +1212,12 @@
       if (!files.length) return;
       document.getElementById("formError").textContent = "";
       photoStatusText.textContent = `Подготовка фото (${files.length})…`;
-      const blobs = await Promise.all(files.map(f => compressFileToBlob(f, 1280, 0.78)));
+      const blobs = await Promise.all(files.map(f => compressFileToBlob(f, 1024, 0.72)));
       const entries = blobs.filter(Boolean).map(blob => ({
-        url: URL.createObjectURL(blob),
-        path: "",
+        url: "",
+        publicId: "",
         blob,
+        previewUrl: URL.createObjectURL(blob),
         isLocal: true
       }));
       if (!draftPhotos.length) draftMainIndex = 0;
@@ -1333,34 +1349,21 @@
           ? [draftPhotos[draftMainIndex] || draftPhotos[0], ...draftPhotos.filter((_, idx) => idx !== draftMainIndex)]
           : [];
 
-        const prevItem = editingId ? allItems.find(i => i.id === editingId) : null;
-        const prevEntries = prevItem ? getItemPhotoEntries(prevItem) : [];
-        const prevPaths = prevEntries.map(p => p.path).filter(Boolean);
-
-        const itemFolderId = editingId || `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const skuVal = document.getElementById("skuInput").value.trim() || "wheelmaks";
         const uploadedEntries = [];
         for (let i = 0; i < orderedDraft.length; i++) {
           const entry = orderedDraft[i];
-          saveBtn.textContent = `Загрузка фото ${i + 1} / ${orderedDraft.length}…`;
           if (entry.isLocal && entry.blob) {
-            const path = `inventory/${user.uid}/${itemFolderId}/${Date.now()}_${i}.jpg`;
-            const sRef = ref(storage, path);
-            await uploadBytes(sRef, entry.blob, { contentType: "image/jpeg" });
-            const url = await getDownloadURL(sRef);
-            uploadedEntries.push({ url, path });
+            saveBtn.textContent = `Загрузка фото ${i + 1} / ${orderedDraft.length}…`;
+            const uploaded = await uploadToCloudinary(entry.blob, `${skuVal}_${Date.now()}_${i}`);
+            uploadedEntries.push({ url: uploaded.url, publicId: uploaded.publicId });
           } else {
-            uploadedEntries.push({ url: entry.url, path: entry.path || "" });
+            uploadedEntries.push({ url: entry.url, publicId: entry.publicId || "" });
           }
         }
 
-        const keepPaths = new Set(uploadedEntries.map(p => p.path).filter(Boolean));
-        const removedPaths = prevPaths.filter(p => !keepPaths.has(p));
-        if (removedPaths.length) {
-          await Promise.allSettled(removedPaths.map(p => deleteObject(ref(storage, p))));
-        }
-
         const photoUrls = uploadedEntries.map(p => p.url);
-        const photoPaths = uploadedEntries.map(p => p.path);
+        const photoPublicIds = uploadedEntries.map(p => p.publicId);
 
         const data = {
           category: modalMode,
@@ -1371,7 +1374,7 @@
           sku: document.getElementById("skuInput").value.trim(),
           note: document.getElementById("noteInput").value.trim(),
           photoUrls,
-          photoPaths,
+          photoPublicIds,
           photos: photoUrls,
           mainPhotoIndex: 0,
           photo: photoUrls[0] || ""
@@ -1400,12 +1403,10 @@
         modalBackdrop.classList.add("hidden");
       } catch (err) {
         const code = err?.code || "";
-        if (code === "storage/unauthorized") {
-          document.getElementById("formError").textContent = "Нет доступа к Firebase Storage (проверьте правила Storage для авторизованных пользователей).";
-        } else if (code === "permission-denied") {
+        if (code === "permission-denied") {
           document.getElementById("formError").textContent = "Нет прав на запись в Firestore.";
         } else {
-          document.getElementById("formError").textContent = `Ошибка загрузки/сохранения (${code || err?.message || "неизвестно"}).`;
+          document.getElementById("formError").textContent = `Ошибка загрузки/сохранения (${err?.message || code || "неизвестно"}).`;
         }
       } finally {
         saveBtn.disabled = false;
