@@ -64,6 +64,7 @@
       color: var(--text);
       white-space: nowrap;
     }
+    .pill.date-pill { color: var(--muted); }
     .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
     .stat {
       background: linear-gradient(145deg, #2a244c, #1d1933);
@@ -150,6 +151,7 @@
     .btn.secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
     .btn.danger { background: var(--danger); padding: 7px 11px; font-size: 12px; }
     .btn.small { padding: 7px 11px; font-size: 12px; }
+    .btn:disabled { opacity: 0.6; cursor: default; }
     .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .fab-wrap {
       position: fixed; right: 16px; bottom: 16px; z-index: 20;
@@ -239,8 +241,10 @@
         </div>
       </div>
       <div class="rates">
+        <span id="ratesDatePill" class="pill date-pill">Курс: —</span>
         <span id="usdPill" class="pill">$ —</span>
         <span id="eurPill" class="pill">€ —</span>
+        <button id="refreshRatesBtn" class="btn secondary small" type="button" title="Обновить курс НБ РБ">↻</button>
         <button id="logoutBtn" class="btn secondary small" type="button">Выйти</button>
       </div>
     </div>
@@ -461,23 +465,50 @@
     const modalTitle = document.getElementById("modalTitle");
     const saveBtn = document.getElementById("saveBtn");
     const itemForm = document.getElementById("itemForm");
+    const refreshRatesBtn = document.getElementById("refreshRatesBtn");
+    const ratesDatePill = document.getElementById("ratesDatePill");
 
-    async function loadRates() {
+    function formatNbrbDate(isoDate) {
+      const clean = String(isoDate || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return "";
+      const [y, m, d] = clean.split("-");
+      return `${d}.${m}.${y}`;
+    }
+
+    async function loadRates(manual = false) {
+      if (manual) {
+        refreshRatesBtn.disabled = true;
+        refreshRatesBtn.textContent = "…";
+      }
       try {
-        const [u, e] = await Promise.all([
-          fetch("https://api.nbrb.by/exrates/rates/USD?parammode=2").then(x => x.json()),
-          fetch("https://api.nbrb.by/exrates/rates/EUR?parammode=2").then(x => x.json())
-        ]);
-        rates.USD = u.Cur_OfficialRate / u.Cur_Scale;
-        rates.EUR = e.Cur_OfficialRate / e.Cur_Scale;
-        rates.date = (u.Date || "").slice(0, 10).split("-").reverse().join(".");
+        const ts = Date.now();
+        const fetchRate = (code) =>
+          fetch(`https://api.nbrb.by/exrates/rates/${code}?parammode=2&_=${ts}`, { cache: "no-store" })
+            .then((x) => {
+              if (!x.ok) throw new Error(`HTTP ${x.status}`);
+              return x.json();
+            });
+        const [u, e] = await Promise.all([fetchRate("USD"), fetchRate("EUR")]);
+        rates.USD = Number(u.Cur_OfficialRate) / Number(u.Cur_Scale);
+        rates.EUR = Number(e.Cur_OfficialRate) / Number(e.Cur_Scale);
+        const rawDate = e.Date || u.Date || "";
+        rates.date = formatNbrbDate(rawDate);
+        ratesDatePill.textContent = rates.date ? `НБ РБ ${rates.date}` : "НБ РБ";
         document.getElementById("usdPill").textContent = `$ ${rates.USD.toFixed(4)}`;
         document.getElementById("eurPill").textContent = `€ ${rates.EUR.toFixed(4)}`;
         updateConversion();
         renderList();
       } catch {
-        document.getElementById("usdPill").textContent = "$ —";
-        document.getElementById("eurPill").textContent = "€ —";
+        ratesDatePill.textContent = rates.date ? `НБ РБ ${rates.date} (ошибка)` : "Курс: ошибка";
+        if (!rates.date) {
+          document.getElementById("usdPill").textContent = "$ —";
+          document.getElementById("eurPill").textContent = "€ —";
+        }
+      } finally {
+        if (manual) {
+          refreshRatesBtn.disabled = false;
+          refreshRatesBtn.textContent = "↻";
+        }
       }
     }
 
@@ -727,6 +758,7 @@
       }
     };
     document.getElementById("logoutBtn").onclick = () => signOut(auth);
+    refreshRatesBtn.onclick = () => loadRates(true);
 
     document.querySelectorAll("#catTabs .tab").forEach(btn => {
       btn.onclick = () => {
