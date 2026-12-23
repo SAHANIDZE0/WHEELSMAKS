@@ -314,12 +314,11 @@
               <option value="BYN">BYN</option>
               <option value="USD">USD</option>
               <option value="EUR">EUR</option>
-              <option value="RUB">RUB</option>
             </select>
           </div>
         </div>
 
-        <div id="convBox" class="conv-box">Введите цену: она сразу пересчитается в BYN, USD, EUR и RUB</div>
+        <div id="convBox" class="conv-box">Введите цену: она сразу пересчитается в BYN, USD и EUR</div>
 
         <div style="margin-top:10px;">
           <label class="field-label">Артикул</label>
@@ -434,12 +433,22 @@
       ]
     };
 
+    function compareParamValues(a, b) {
+      const sa = String(a).trim();
+      const sb = String(b).trim();
+      const numA = Number(sa.replace(",", "."));
+      const numB = Number(sb.replace(",", "."));
+      const bothNum = sa !== "" && sb !== "" && Number.isFinite(numA) && Number.isFinite(numB);
+      if (bothNum && numA !== numB) return numA - numB;
+      return sa.localeCompare(sb, "ru", { numeric: true, sensitivity: "base" });
+    }
+
     let allItems = [];
     let activeTab = "Шины";
     let modalMode = "Шины";
     let filters = {};
     let paramsVisible = true;
-    let rates = { USD: 3.03, EUR: 3.47, RUB: 0.033, date: "" };
+    let rates = { USD: 3.03, EUR: 3.47, date: "" };
     let photoData = "";
     let unsub = null;
 
@@ -450,14 +459,12 @@
 
     async function loadRates() {
       try {
-        const [u, e, r] = await Promise.all([
+        const [u, e] = await Promise.all([
           fetch("https://api.nbrb.by/exrates/rates/USD?parammode=2").then(x => x.json()),
-          fetch("https://api.nbrb.by/exrates/rates/EUR?parammode=2").then(x => x.json()),
-          fetch("https://api.nbrb.by/exrates/rates/RUB?parammode=2").then(x => x.json())
+          fetch("https://api.nbrb.by/exrates/rates/EUR?parammode=2").then(x => x.json())
         ]);
         rates.USD = u.Cur_OfficialRate / u.Cur_Scale;
         rates.EUR = e.Cur_OfficialRate / e.Cur_Scale;
-        rates.RUB = r.Cur_OfficialRate / r.Cur_Scale;
         rates.date = (u.Date || "").slice(0, 10).split("-").reverse().join(".");
         document.getElementById("usdPill").textContent = `$ ${rates.USD.toFixed(4)}`;
         document.getElementById("eurPill").textContent = `€ ${rates.EUR.toFixed(4)}`;
@@ -473,7 +480,6 @@
       const p = Number(price || 0);
       if (currency === "USD") return p * rates.USD;
       if (currency === "EUR") return p * rates.EUR;
-      if (currency === "RUB") return p * rates.RUB;
       return p;
     }
 
@@ -482,14 +488,13 @@
       const cur = document.getElementById("currencyInput").value;
       const box = document.getElementById("convBox");
       if (!price) {
-        box.textContent = "Введите цену: она сразу пересчитается в BYN, USD, EUR и RUB";
+        box.textContent = "Введите цену: она сразу пересчитается в BYN, USD и EUR";
         return;
       }
       const byn = toByn(price, cur);
       const usd = byn / rates.USD;
       const eur = byn / rates.EUR;
-      const rub = byn / rates.RUB;
-      box.textContent = `≈ ${byn.toFixed(0)} BYN · ${usd.toFixed(0)} USD · ${eur.toFixed(0)} EUR · ${rub.toFixed(0)} RUB (курс НБ РБ${rates.date ? " на " + rates.date : ""})`;
+      box.textContent = `≈ ${byn.toFixed(0)} BYN · ${usd.toFixed(0)} USD · ${eur.toFixed(0)} EUR (курс НБ РБ${rates.date ? " на " + rates.date : ""})`;
     }
 
     function renderFilters() {
@@ -498,7 +503,7 @@
       const pool = allItems.filter(i => i.category === activeTab);
       const fields = activeTab === "Диски" ? RIM_FIELDS : TIRE_FIELDS;
       wrap.innerHTML = fields.map(([key, label]) => {
-        const vals = [...new Set(pool.map(i => (i[key] || "").trim()).filter(Boolean))];
+        const vals = [...new Set(pool.map(i => (i[key] || "").trim()).filter(Boolean))].sort(compareParamValues);
         const cur = filters[key] || "";
         return `<div><label class="field-label">${label}</label><select data-filter="${key}"><option value="">Любой</option>${vals.map(v => `<option value="${v.replace(/"/g,"&quot;")}" ${v===cur?"selected":""}>${v}</option>`).join("")}</select></div>`;
       }).join("");
@@ -561,7 +566,7 @@
     }
 
     function renderComboOptions(menu, key, queryText) {
-      const allOpts = PARAM_OPTIONS[key] || [];
+      const allOpts = [...(PARAM_OPTIONS[key] || [])].sort(compareParamValues);
       const q = (queryText || "").trim().toLowerCase();
       const matches = q
         ? allOpts.filter(v => v.toLowerCase().includes(q))
@@ -710,12 +715,13 @@
       e.preventDefault();
       closeAllCombos();
       document.getElementById("formError").textContent = "";
+      const currency = document.getElementById("currencyInput").value === "RUB" ? "BYN" : document.getElementById("currencyInput").value;
       const data = {
         category: modalMode,
         qty: Number(document.getElementById("qtyInput").value || 1),
         condition: document.getElementById("conditionInput").value,
         price: Number(document.getElementById("priceInput").value || 0),
-        currency: document.getElementById("currencyInput").value,
+        currency,
         sku: document.getElementById("skuInput").value.trim(),
         note: document.getElementById("noteInput").value.trim(),
         photo: photoData,
