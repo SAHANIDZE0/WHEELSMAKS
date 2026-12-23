@@ -100,6 +100,73 @@
       outline: none;
     }
     input:focus, select:focus, textarea:focus { border-color: var(--accent-2); }
+    .file-input-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .upload-dropzone {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, rgba(124, 108, 240, 0.14), rgba(36, 33, 56, 0.95));
+      border: 1.5px dashed #5d519c;
+      cursor: pointer;
+      transition: border-color .18s ease, background .18s ease, transform .15s ease;
+    }
+    .upload-dropzone:hover,
+    .upload-dropzone.dragover {
+      border-color: var(--accent-2);
+      background: linear-gradient(145deg, rgba(155, 140, 255, 0.24), rgba(45, 41, 70, 0.98));
+    }
+    .upload-dropzone:active { transform: scale(0.99); }
+    .upload-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+    .upload-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      background: var(--surface-3);
+      border: 1px solid #4c447a;
+      color: var(--accent-2);
+      font-size: 18px;
+    }
+    .upload-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .upload-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .upload-chip {
+      flex: 0 0 auto;
+      padding: 7px 12px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
     .filters-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .field-label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
     .combo { position: relative; }
@@ -494,8 +561,18 @@
         </div>
 
         <div style="margin-top:10px;">
-          <label class="field-label">Фото (можно выбрать несколько)</label>
-          <input id="photoInput" type="file" accept="image/*" multiple />
+          <label class="field-label" for="photoInput">Фото (можно выбрать несколько)</label>
+          <input id="photoInput" class="file-input-hidden" type="file" accept="image/*" multiple />
+          <label id="photoDropzone" class="upload-dropzone" for="photoInput">
+            <span class="upload-left">
+              <span class="upload-icon">📷</span>
+              <span>
+                <span class="upload-title">Добавить фотографии</span>
+                <span id="photoStatusText" class="upload-sub">Нажмите или перетащите снимки сюда</span>
+              </span>
+            </span>
+            <span class="upload-chip">Выбрать</span>
+          </label>
           <div id="photoPreviewGrid" class="photo-grid hidden"></div>
         </div>
 
@@ -650,6 +727,8 @@
     const itemForm = document.getElementById("itemForm");
     const refreshRatesBtn = document.getElementById("refreshRatesBtn");
     const ratesDatePill = document.getElementById("ratesDatePill");
+    const photoDropzone = document.getElementById("photoDropzone");
+    const photoStatusText = document.getElementById("photoStatusText");
     const viewerBackdrop = document.getElementById("viewerBackdrop");
     const viewerImg = document.getElementById("viewerImg");
     const viewerCounter = document.getElementById("viewerCounter");
@@ -964,11 +1043,13 @@
     function renderDraftPhotos() {
       const grid = document.getElementById("photoPreviewGrid");
       if (!draftPhotos.length) {
+        photoStatusText.textContent = "Нажмите или перетащите снимки сюда";
         grid.innerHTML = "";
         grid.classList.add("hidden");
         return;
       }
       if (draftMainIndex >= draftPhotos.length) draftMainIndex = 0;
+      photoStatusText.textContent = `Выбрано фото: ${draftPhotos.length} (главное — №${draftMainIndex + 1})`;
       grid.classList.remove("hidden");
       grid.innerHTML = draftPhotos.map((src, i) => {
         const isMain = i === draftMainIndex;
@@ -1066,6 +1147,17 @@
       });
     }
 
+    async function appendPhotoFiles(rawFiles) {
+      const files = [...(rawFiles || [])].filter(f => f.type.startsWith("image/"));
+      if (!files.length) return;
+      photoStatusText.textContent = `Сжатие фото (${files.length})…`;
+      const compressed = await Promise.all(files.map(f => compressImage(f)));
+      const valid = compressed.filter(Boolean);
+      if (!draftPhotos.length) draftMainIndex = 0;
+      draftPhotos = [...draftPhotos, ...valid];
+      renderDraftPhotos();
+    }
+
     document.getElementById("loginForm").onsubmit = async (e) => {
       e.preventDefault();
       document.getElementById("authError").textContent = "";
@@ -1152,15 +1244,25 @@
     };
 
     document.getElementById("photoInput").onchange = async (e) => {
-      const files = [...(e.target.files || [])];
-      if (!files.length) return;
-      const compressed = await Promise.all(files.map(f => compressImage(f)));
-      const valid = compressed.filter(Boolean);
-      if (!draftPhotos.length) draftMainIndex = 0;
-      draftPhotos = [...draftPhotos, ...valid];
-      renderDraftPhotos();
+      await appendPhotoFiles(e.target.files);
       e.target.value = "";
     };
+
+    ["dragenter", "dragover"].forEach((ev) => {
+      photoDropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        photoDropzone.classList.add("dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach((ev) => {
+      photoDropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        photoDropzone.classList.remove("dragover");
+      });
+    });
+    photoDropzone.addEventListener("drop", async (e) => {
+      await appendPhotoFiles(e.dataTransfer?.files);
+    });
 
     itemForm.onsubmit = async (e) => {
       e.preventDefault();
