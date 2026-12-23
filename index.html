@@ -101,6 +101,42 @@
     input:focus, select:focus, textarea:focus { border-color: var(--accent-2); }
     .filters-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .field-label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .combo { position: relative; }
+    .combo-menu {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 4px);
+      z-index: 80;
+      max-height: 220px;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--accent-2);
+      border-radius: 12px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+      padding: 4px;
+    }
+    .combo-menu::-webkit-scrollbar { width: 6px; }
+    .combo-menu::-webkit-scrollbar-thumb {
+      background: var(--surface-3);
+      border-radius: 999px;
+    }
+    .combo-option {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 10px;
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      display: block;
+    }
+    .combo-option:hover, .combo-option.active {
+      background: var(--surface-3);
+      color: #fff;
+    }
     .btn {
       background: var(--accent);
       color: #fff;
@@ -343,7 +379,6 @@
       ["pcd", "Разболтовка (PCD)"], ["et", "Вылет ET"], ["dia", "Диаметр ЦО (DIA), мм"], ["rimType", "Тип диска"]
     ];
 
-    // Справочники параметров в стиле Kufar и профильных каталогов шин/дисков
     const PARAM_OPTIONS = {
       brand: [
         "Michelin", "Continental", "Bridgestone", "Goodyear", "Pirelli", "Nokian Tyres",
@@ -523,26 +558,79 @@
       });
     }
 
+    function closeAllCombos(exceptKey = "") {
+      document.querySelectorAll(".combo-menu").forEach(menu => {
+        if (!exceptKey || menu.dataset.menu !== exceptKey) {
+          menu.classList.add("hidden");
+        }
+      });
+    }
+
+    function renderComboOptions(menu, key, queryText) {
+      const allOpts = PARAM_OPTIONS[key] || [];
+      const q = (queryText || "").trim().toLowerCase();
+      const matches = q
+        ? allOpts.filter(v => v.toLowerCase().includes(q))
+        : allOpts;
+      const list = matches.length ? matches : allOpts;
+      menu.innerHTML = list
+        .map(v => `<button class="combo-option" type="button" data-val="${v.replace(/"/g, "&quot;")}">${v}</button>`)
+        .join("");
+      menu.querySelectorAll(".combo-option").forEach(opt => {
+        opt.onmousedown = (e) => {
+          e.preventDefault();
+          const input = menu.parentElement.querySelector("input");
+          input.value = opt.dataset.val;
+          menu.classList.add("hidden");
+        };
+      });
+    }
+
     function renderModalFields() {
       const container = document.getElementById("dynamicFields");
       const qtyLabel = document.getElementById("qtyLabel");
       const fields = modalMode === "Диски" ? RIM_FIELDS : TIRE_FIELDS;
       qtyLabel.textContent = modalMode === "Диски" ? "Количество дисков" : "Количество шин";
 
-      const datalistsHtml = fields.map(([k]) => {
-        const opts = PARAM_OPTIONS[k] || [];
-        return `<datalist id="list-${k}">${opts.map(v => `<option value="${v.replace(/"/g, "&quot;")}"></option>`).join("")}</datalist>`;
-      }).join("");
-
       const inputsHtml = fields.map(([k, l]) =>
-        `<div><label class="field-label">${l}</label><input name="${k}" list="list-${k}" autocomplete="off" placeholder="${l} — выбрать или ввести" /></div>`
+        `<div>
+          <label class="field-label">${l}</label>
+          <div class="combo">
+            <input name="${k}" autocomplete="off" placeholder="${l} — выбрать или ввести" />
+            <div class="combo-menu hidden" data-menu="${k}"></div>
+          </div>
+        </div>`
       ).join("");
 
       container.innerHTML =
         `<div class="section-title">${modalMode === "Диски" ? "Диски" : "Шины"}</div>` +
-        `<div class="filters-grid">${inputsHtml}</div>` +
-        datalistsHtml;
+        `<div class="filters-grid">${inputsHtml}</div>`;
+
+      container.querySelectorAll(".combo").forEach(combo => {
+        const input = combo.querySelector("input");
+        const menu = combo.querySelector(".combo-menu");
+        const key = input.name;
+
+        const openMenu = () => {
+          closeAllCombos(key);
+          renderComboOptions(menu, key, input.value);
+          menu.classList.remove("hidden");
+        };
+
+        input.addEventListener("focus", openMenu);
+        input.addEventListener("click", openMenu);
+        input.addEventListener("input", () => {
+          renderComboOptions(menu, key, input.value);
+          menu.classList.remove("hidden");
+        });
+      });
     }
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".combo")) {
+        closeAllCombos();
+      }
+    });
 
     function compressImage(file) {
       return new Promise((res, rej) => {
@@ -610,7 +698,10 @@
       updateConversion();
       modalBackdrop.classList.remove("hidden");
     };
-    document.getElementById("closeModalBtn").onclick = () => modalBackdrop.classList.add("hidden");
+    document.getElementById("closeModalBtn").onclick = () => {
+      closeAllCombos();
+      modalBackdrop.classList.add("hidden");
+    };
 
     document.getElementById("photoInput").onchange = async (e) => {
       const f = e.target.files[0];
@@ -623,6 +714,7 @@
 
     document.getElementById("itemForm").onsubmit = async (e) => {
       e.preventDefault();
+      closeAllCombos();
       document.getElementById("formError").textContent = "";
       const data = {
         category: modalMode,
