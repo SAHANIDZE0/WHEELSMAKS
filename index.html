@@ -543,14 +543,14 @@
           <div>
             <label class="field-label">Валюта</label>
             <select id="currencyInput">
+              <option value="USD" selected>USD</option>
               <option value="BYN">BYN</option>
-              <option value="USD">USD</option>
               <option value="EUR">EUR</option>
             </select>
           </div>
         </div>
 
-        <div id="convBox" class="conv-box">Введите цену: она сразу пересчитается в BYN, USD и EUR</div>
+        <div id="convBox" class="conv-box">Введите цену: она сразу пересчитается в USD, BYN и EUR</div>
 
         <div style="margin-top:10px;">
           <label class="field-label">Артикул</label>
@@ -693,6 +693,20 @@
       ]
     };
 
+    // Нормализация похожих русских и английских букв для единого поиска
+    const HOMOGLYPH_MAP = {
+      "а": "a", "в": "b", "с": "c", "е": "e", "ё": "e",
+      "н": "h", "к": "k", "м": "m", "о": "o", "р": "p",
+      "т": "t", "х": "x", "у": "y"
+    };
+
+    function normalizeSearchText(str) {
+      return String(str || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[авсёенкмортху]/g, (ch) => HOMOGLYPH_MAP[ch] || ch);
+    }
+
     function compareParamValues(a, b) {
       const sa = String(a).trim();
       const sb = String(b).trim();
@@ -807,20 +821,17 @@
       return p;
     }
 
+    // Всегда выводим в порядке: USD → BYN → EUR
     function formatPriceBreakdown(price, currency) {
       const p = Number(price || 0);
-      const cur = currency || "BYN";
+      const cur = currency || "USD";
       const byn = toByn(p, cur);
       const usd = rates.USD ? byn / rates.USD : 0;
       const eur = rates.EUR ? byn / rates.EUR : 0;
-      const base = `${p} ${cur}`;
-      if (cur === "BYN") {
-        return `${base} · ≈ ${Math.round(usd)} USD · ≈ ${Math.round(eur)} EUR`;
-      }
-      if (cur === "USD") {
-        return `${base} · ≈ ${Math.round(byn)} BYN · ≈ ${Math.round(eur)} EUR`;
-      }
-      return `${base} · ≈ ${Math.round(byn)} BYN · ≈ ${Math.round(usd)} USD`;
+      const usdStr = cur === "USD" ? `${p} USD` : `≈ ${Math.round(usd)} USD`;
+      const bynStr = cur === "BYN" ? `${p} BYN` : `≈ ${Math.round(byn)} BYN`;
+      const eurStr = cur === "EUR" ? `${p} EUR` : `≈ ${Math.round(eur)} EUR`;
+      return `${usdStr} · ${bynStr} · ${eurStr}`;
     }
 
     function updateConversion() {
@@ -828,13 +839,13 @@
       const cur = document.getElementById("currencyInput").value;
       const box = document.getElementById("convBox");
       if (!price) {
-        box.textContent = "Введите цену: она сразу пересчитается в BYN, USD и EUR";
+        box.textContent = "Введите цену: она сразу пересчитается в USD, BYN и EUR";
         return;
       }
       const byn = toByn(price, cur);
       const usd = byn / rates.USD;
       const eur = byn / rates.EUR;
-      box.textContent = `≈ ${byn.toFixed(0)} BYN · ${usd.toFixed(0)} USD · ${eur.toFixed(0)} EUR (курс НБ РБ${rates.date ? " на " + rates.date : ""})`;
+      box.textContent = `≈ ${usd.toFixed(0)} USD · ${byn.toFixed(0)} BYN · ${eur.toFixed(0)} EUR (курс НБ РБ${rates.date ? " на " + rates.date : ""})`;
     }
 
     function renderFilters() {
@@ -853,12 +864,12 @@
     }
 
     function renderList() {
-      const sku = document.getElementById("skuSearch").value.trim().toLowerCase();
+      const skuNorm = normalizeSearchText(document.getElementById("skuSearch").value);
       const filtered = allItems.filter(i => {
         if (i.category !== activeTab) return false;
-        if (sku && !(i.sku || "").toLowerCase().includes(sku)) return false;
+        if (skuNorm && !normalizeSearchText(i.sku).includes(skuNorm)) return false;
         for (const [k, v] of Object.entries(filters)) {
-          if (v && (i[k] || "").trim() !== v) return false;
+          if (v && normalizeSearchText(i[k]) !== normalizeSearchText(v)) return false;
         }
         return true;
       });
@@ -1007,9 +1018,9 @@
 
     function renderComboOptions(menu, key, queryText) {
       const allOpts = [...(PARAM_OPTIONS[key] || [])].sort(compareParamValues);
-      const q = (queryText || "").trim().toLowerCase();
-      const matches = q
-        ? allOpts.filter(v => v.toLowerCase().includes(q))
+      const qNorm = normalizeSearchText(queryText);
+      const matches = qNorm
+        ? allOpts.filter(v => normalizeSearchText(v).includes(qNorm))
         : allOpts;
       const list = matches.length ? matches : allOpts;
       menu.innerHTML = list
@@ -1126,6 +1137,7 @@
       saveBtn.textContent = "Сохранить";
       document.getElementById("formError").textContent = "";
       itemForm.reset();
+      document.getElementById("currencyInput").value = "USD";
       draftPhotos = [];
       draftMainIndex = 0;
       renderDraftPhotos();
@@ -1149,7 +1161,7 @@
       document.getElementById("qtyInput").value = item.qty || 1;
       document.getElementById("conditionInput").value = item.condition || "Новое";
       document.getElementById("priceInput").value = item.price ?? 0;
-      document.getElementById("currencyInput").value = item.currency === "RUB" ? "BYN" : (item.currency || "BYN");
+      document.getElementById("currencyInput").value = item.currency === "RUB" ? "BYN" : (item.currency || "USD");
       document.getElementById("skuInput").value = item.sku || "";
       document.getElementById("noteInput").value = item.note || "";
       draftPhotos = getItemPhotoEntries(item);
