@@ -482,7 +482,7 @@
         <div id="statCount" class="val">0</div>
       </div>
       <div class="stat">
-        <div class="label">Стоимость, BYN</div>
+        <div class="label">Стоимость, USD</div>
         <div id="statSum" class="val">0</div>
       </div>
     </div>
@@ -701,8 +701,7 @@
     };
 
     function normalizeSearchText(str) {
-      return String(str || "")
-        .trim()
+      return String(str ?? "")
         .toLowerCase()
         .replace(/[авсёенкмортху]/g, (ch) => HOMOGLYPH_MAP[ch] || ch);
     }
@@ -821,6 +820,14 @@
       return p;
     }
 
+    function toUsd(price, currency) {
+      const p = Number(price || 0);
+      if (currency === "USD") return p;
+      const usdRate = Number(rates.USD || 0);
+      if (!usdRate) return 0;
+      return toByn(p, currency) / usdRate;
+    }
+
     // Всегда выводим в порядке: USD → BYN → EUR
     function formatPriceBreakdown(price, currency) {
       const p = Number(price || 0);
@@ -843,8 +850,8 @@
         return;
       }
       const byn = toByn(price, cur);
-      const usd = byn / rates.USD;
-      const eur = byn / rates.EUR;
+      const usd = rates.USD ? byn / rates.USD : 0;
+      const eur = rates.EUR ? byn / rates.EUR : 0;
       box.textContent = `≈ ${usd.toFixed(0)} USD · ${byn.toFixed(0)} BYN · ${eur.toFixed(0)} EUR (курс НБ РБ${rates.date ? " на " + rates.date : ""})`;
     }
 
@@ -864,20 +871,24 @@
     }
 
     function renderList() {
-      const skuNorm = normalizeSearchText(document.getElementById("skuSearch").value);
+      const skuRaw = document.getElementById("skuSearch").value;
+      const skuNorm = normalizeSearchText(skuRaw).trim();
       const filtered = allItems.filter(i => {
         if (i.category !== activeTab) return false;
-        if (skuNorm && !normalizeSearchText(i.sku).includes(skuNorm)) return false;
+        if (skuNorm) {
+          const itemSku = normalizeSearchText(i.sku ?? i.article ?? i.code ?? "");
+          if (!itemSku.includes(skuNorm)) return false;
+        }
         for (const [k, v] of Object.entries(filters)) {
-          if (v && normalizeSearchText(i[k]) !== normalizeSearchText(v)) return false;
+          if (v && normalizeSearchText(i[k]).trim() !== normalizeSearchText(v).trim()) return false;
         }
         return true;
       });
 
       const tabItems = allItems.filter(i => i.category === activeTab);
       document.getElementById("statCount").textContent = tabItems.length;
-      const totalByn = tabItems.reduce((sum, i) => sum + toByn(i.price, i.currency || "BYN"), 0);
-      document.getElementById("statSum").textContent = Math.round(totalByn).toLocaleString("ru-RU");
+      const totalUsd = tabItems.reduce((sum, i) => sum + toUsd(i.price, i.currency || "BYN"), 0);
+      document.getElementById("statSum").textContent = Math.round(totalUsd).toLocaleString("ru-RU");
 
       const list = document.getElementById("itemsList");
       if (!filtered.length) {
@@ -1018,7 +1029,7 @@
 
     function renderComboOptions(menu, key, queryText) {
       const allOpts = [...(PARAM_OPTIONS[key] || [])].sort(compareParamValues);
-      const qNorm = normalizeSearchText(queryText);
+      const qNorm = normalizeSearchText(queryText).trim();
       const matches = qNorm
         ? allOpts.filter(v => normalizeSearchText(v).includes(qNorm))
         : allOpts;
